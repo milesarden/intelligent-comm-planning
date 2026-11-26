@@ -9,9 +9,11 @@
       <label
         >绑定当前有效方案<select
           v-model="planId"
+          @change="resetPreview"
           :disabled="
-            !auth.can('diagnosis.scenario') || diagnosis.importing || !!diagnosis.importPreview
+            !auth.can('diagnosis.scenario') || diagnosis.importing
           "
+          ><option value="" disabled>请选择有效方案</option
           ><option
             v-for="plan in diagnosis.sources.plans"
             :key="plan.id"
@@ -24,6 +26,7 @@
           ></select
         ></label
       >
+      <p v-if="!usablePlan" role="status">请选择与故障场景文件配套的有效方案。故障对象按该方案保存的网络校验。</p>
       <div class="buttons"
         ><button
           class="btn small"
@@ -72,8 +75,11 @@
             issue.message
           }}</p
         >
+        <p v-if="diagnosis.importPreview.issues.length" role="status">
+          请核对所选方案及 CSV 中的对象编号。换选方案或修正文件后，请重新选择文件预检。
+        </p>
         <p
-          v-if="!diagnosis.importPreview.issues.length"
+          v-else
           class="success"
           >预检通过，点击“整批导入”保存。</p
         >
@@ -124,14 +130,15 @@ watch(
   () => props.visible,
   (visible) => {
     if (visible) {
-      diagnosis.importError = '';
-      planId.value =
-        diagnosis.draft?.planId ??
-        diagnosis.sources.plans.find((plan) => !('canCreate' in plan) || plan.canCreate)?.id ??
-        '';
+      resetPreview();
+      planId.value = '';
     }
   },
 );
+function resetPreview() {
+  diagnosis.importPreview = null;
+  diagnosis.importError = '';
+}
 async function choose(event: Event) {
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
