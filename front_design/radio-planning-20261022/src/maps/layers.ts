@@ -9,7 +9,7 @@ import { fromLonLat, toLonLat } from 'ol/proj';
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style';
 import type { Coordinate, MapRegion, NetworkLink, Station } from '../types/domain';
 import type { PlanningDemand } from '../types/planning';
-import { LINK_STATUS_STYLES } from '../config/link-status';
+import { DIAGNOSIS_LINK_STYLES, LINK_STATUS_STYLES, UNKNOWN_LINK_STATUS } from '../config/link-status';
 import { shouldDisplayLink, type LinkDisplayState } from './link-display';
 import { gisNodeSymbol,gisSymbol } from './gis-symbols';
 
@@ -92,26 +92,28 @@ export function linkLayer(
     }),
     style: (feature) => {
       const link = feature.get('link') as NetworkLink;
-      const status = LINK_STATUS_STYLES[link.state];
+      const diagnosis = display?.diagnosisStates?.[link.id];
+      const status = diagnosis ? DIAGNOSIS_LINK_STYLES[diagnosis] : LINK_STATUS_STYLES[link.state] ?? UNKNOWN_LINK_STATUS;
       const selected = !candidate && highlightIds.includes(link.id);
+      const priority = diagnosis === 'INTERRUPTED' ? 6 : diagnosis === 'DEGRADED' ? 5 : link.state === 'FAULT' ? 4 : link.state === 'WARNING' ? 3 : 1;
       // 保留要素和端点，只改变绘制；无样式的简化链路不进入地图点选。
       if (!candidate && display && !shouldDisplayLink(link, display.zoom, selected || display.selectedLinkId === link.id)) return undefined;
       const lineDash = candidate || link.backup ? [6, 6] : undefined;
       const line = new Style({
         stroke: new Stroke({
           // 暗相仍有 40% 不透明度，故障红线不会消失或丢失点选目标。
-          color: candidate ? '#8291ab' : link.state === 'FAULT' && display?.faultDimmed ? status.color + '66' : status.color,
+          color: candidate ? '#8291ab' : !diagnosis && link.state === 'FAULT' && display?.faultDimmed ? status.color + '66' : status.color,
           width: candidate ? 1 : status.width,
           lineDash,
           lineCap: lineDash ? 'butt' : undefined,
         }),
-        zIndex: selected ? 2 : 0,
+        zIndex: selected ? 8 : priority,
       });
       if (!selected) return line;
       // 外框置于状态线下方；虚线使用平端，避免加粗后填满备用链路的间隙。
       return [new Style({
         stroke: new Stroke({ color: '#c2edff', width: status.width + 4, lineDash, lineCap: lineDash ? 'butt' : undefined }),
-        zIndex: 1,
+        zIndex: 7,
       }), line];
     },
   });

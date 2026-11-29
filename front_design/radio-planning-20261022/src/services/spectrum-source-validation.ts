@@ -43,11 +43,22 @@ export function spectrumSourceDraftFingerprint(value: unknown): string {
   return JSON.stringify(draftKeys.map(key => [key, value[key as keyof SpectrumSourceDraft]]));
 }
 export function decodeSpectrumSourceConfigFile(value: unknown): SpectrumSourceConfigFile {
-  const data = sourceRecord(value, ['schemaVersion', 'fileKind', 'dataOrigin', 'sourceId', 'configRevision', 'draft']);
-  check(data.schemaVersion === 1 && data.fileKind === 'SPECTRUM_SOURCE_CONFIG' && data.dataOrigin === 'SYNTHETIC_INTEGRATION');
-  check(spectrumSourceId(data.sourceId) && spectrumSourceRevision(data.configRevision));
-  assertSpectrumSourceDraft(data.draft);
-  check(new TextEncoder().encode(JSON.stringify(value)).byteLength <= 2 * 1024 * 1024);
+  return readConfigFile(value, bad);
+}
+export function decodeLocalSpectrumSourceConfigFile(value: unknown): SpectrumSourceConfigFile {
+  if (value && typeof value === 'object' && 'fileKind' in value && value.fileKind === 'SPECTRUM_OBSERVATION_DATASET') {
+    throw new Error('这是频谱观测数据集。请到「频谱观测」点击「显式导入」。');
+  }
+  return readConfigFile(value, () => { throw new Error('配置文件格式无效。请使用「频谱接口配置」导出的采集源配置 JSON。'); });
+}
+function readConfigFile(value: unknown, fail: () => never): SpectrumSourceConfigFile {
+  const keys = ['schemaVersion', 'fileKind', 'dataOrigin', 'sourceId', 'configRevision', 'draft'];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail();
+  const data = value as Record<string, unknown>;
+  if (Object.keys(data).length !== keys.length || !keys.every(key => Object.hasOwn(data, key)) ||
+    data.schemaVersion !== 1 || data.fileKind !== 'SPECTRUM_SOURCE_CONFIG' || data.dataOrigin !== 'SYNTHETIC_INTEGRATION' ||
+    !spectrumSourceId(data.sourceId) || !spectrumSourceRevision(data.configRevision) || !draftValid(data.draft) ||
+    new TextEncoder().encode(JSON.stringify(value)).byteLength > 2 * 1024 * 1024) fail();
   return value as SpectrumSourceConfigFile;
 }
 export function assertSpectrumSourceQuery(input: unknown, allowed: string[], required: string[] = []) {

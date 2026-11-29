@@ -667,7 +667,7 @@ const hasPending = () =>
       !!analysis.pendingWrites.length));
 const release = auth.registerLeave(requestLeave, hasPending);
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (hasPending()) {
+  if (!auth.sceneRedirecting && hasPending()) {
     event.preventDefault();
     event.returnValue = '';
   }

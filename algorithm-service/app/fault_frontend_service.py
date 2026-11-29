@@ -133,12 +133,15 @@ def source_detail(plan_id, *, require_current=True):
 
 
 def context():
+    from . import fault_symptom_catalog
+
     revision = _workspace()
-    with get_session_factory()() as session:
+    with get_session_factory().begin() as session:
         latest = session.scalar(select(FaultRun.id).order_by(FaultRun.started_at.desc()).limit(1))
+        symptoms = fault_symptom_catalog.options(session, fault._symptom_catalog(session))
     return {"revision": f"SR5-{revision}", "error": None, "presets": [], "legacy": [], "sources": sources(),
         "dataOrigin": "SAMPLE", "capabilities": {"demoControls": False, "twoStep": True},
-        "symptoms": [{"id": key, "label": value} for key, value in fault._symptom_catalog()["symptoms"].items()],
+        "symptoms": symptoms,
         "interferenceIds": [r["interference_id"] for r in frontend_integration._rows("interferences")], "latestRunId": latest}
 
 

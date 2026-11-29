@@ -37,7 +37,7 @@
         type="range"
         min="0"
         max="1"
-        step="0.1"
+        step="0.05"
         :value="settings[type].opacity"
         :disabled="!available"
         :aria-label="`${type}设备透明度`"

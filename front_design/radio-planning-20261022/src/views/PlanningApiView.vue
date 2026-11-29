@@ -477,6 +477,7 @@ import PlanningOptionsSummary from '../components/PlanningOptionsSummary.vue';
 import PlanningSolutionsPanel from '../components/PlanningSolutionsPanel.vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { modulePath } from '../config/embedded-pages';
+import { onResourceCommit } from '../services/resource-revision-event';
 import { useTaskInputStore } from '../stores/task-input';
 import { usePlanningApiStore } from '../stores/planning-api';
 import { useResourceReadStore } from '../stores/resource-read';
@@ -967,6 +968,8 @@ const mapHandlers = computed(() => {
 // 内部同步定位参数不再次恢复作业，避免覆盖刚进入的调整草稿。
 // 按完整目标区分内部同步与外部定位，并合并同一目标的重复导航。
 let active = false;
+let stopResourceNotifications: (() => void) | undefined;
+const resourceRefreshRequested = ref(false);
 let restoring = false;
 const syncTargets = new Set<string>();
 let routeTicket = 0;
@@ -1165,8 +1168,16 @@ async function opened() {
   planning.start();
   void syncUrl();
 }
+watch(() => [resourceRefreshRequested.value, task.busy, task.running, task.pendingSave,
+  task.referencesRefreshing, resources.refreshing, task.readable, planning.busy, planning.running, planning.pending], () => {
+  if (!active || !resourceRefreshRequested.value || !task.readable || task.busy || task.running || task.pendingSave
+    || task.referencesRefreshing || resources.refreshing || planning.busy || planning.running || planning.pending) return;
+  resourceRefreshRequested.value = false;
+  void (task.draft ? task.refreshResources() : resources.refresh());
+}, { flush: 'post' });
 onMounted(async () => {
   active = true;
+  stopResourceNotifications = onResourceCommit(() => { resourceRefreshRequested.value = true; });
   await resources.activate('planning');
   if (!active) return;
   await task.initialize('planning');
@@ -1197,6 +1208,7 @@ onBeforeUnmount(() => {
   historyOpenController?.abort();
   cancelAnalysisEntry();
   active = false;
+  stopResourceNotifications?.();
   routeTicket++;
   clearTimeout(viewportTimer);
   resources.stop();

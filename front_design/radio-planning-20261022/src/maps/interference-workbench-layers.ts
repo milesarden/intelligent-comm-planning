@@ -56,6 +56,7 @@ export function interferenceWorkbenchLayer(
     owner = workbenchMapKey(value);
   const nodes = new Map(value.impact.affected_nodes.map((row) => [String(row.node_id), row.level]));
   const links = new Map(value.impact.affected_links.map((row) => [String(row.link_id), row.level]));
+  const impactLinks = new Map(value.impact.affected_links.map(row => [String(row.link_id), row]));
   const area = value.impact.affected_area;
   let geometryNotice = '';
   if (
@@ -103,6 +104,8 @@ export function interferenceWorkbenchLayer(
       geometry: new LineString([projectCoordinate(a), projectCoordinate(b)]),
       kind: 'workbench-link',
       objectId: row.link_id,
+      link: row,
+      impact: impactLinks.get(row.link_id),
       owner,
     });
     feature.setStyle(

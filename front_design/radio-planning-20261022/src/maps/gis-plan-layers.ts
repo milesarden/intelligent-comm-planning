@@ -6,7 +6,7 @@ import VectorLayer from 'ol/layer/Vector';
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style';
 import type { GisNetwork } from '../types/gis-plan';
 import { projectCoordinate } from './layers';
-import { LINK_STATUS_STYLES } from '../config/link-status';
+import { LINK_STATUS_STYLES, UNKNOWN_LINK_STATUS } from '../config/link-status';
 import { GIS_SITUATION_LABELS, gisNodeSymbol, gisSymbol } from './gis-symbols';
 
 // 冻结计划使用独立要素身份，点击不能落到当前资源同名对象。
@@ -36,22 +36,25 @@ export function gisPlanLayer(
       b = positions.get(link.b);
     if (!a || !b) continue;
     const active = link.id === selected.link || routeLinks.has(link.id);
-    const quality=link.planned_state?LINK_STATUS_STYLES[link.planned_state]:null;
+    const quality = (link.planned_state && LINK_STATUS_STYLES[link.planned_state]) || UNKNOWN_LINK_STATUS;
+    const priority = active ? 5 : link.planned_state === 'FAULT' ? 3 : link.planned_state === 'WARNING' ? 2 : 1;
+    const lineDash = link.backup ? [7, 5] : undefined;
     const feature = new Feature({
       geometry: new LineString([projectCoordinate(a), projectCoordinate(b)]),
       kind: 'frozen-plan-link',
+      link,
       objectId: link.id,
       snapshot,
     });
-    feature.setStyle(
-      new Style({
-        stroke: new Stroke({
-          color: active ? [255, 224, 138, opacity] : quality?quality.color+Math.round(opacity*255).toString(16).padStart(2,'0'):[149,162,176,opacity],
-          width: active ? 4 : quality?.width??1.5,
-          lineDash: link.backup ? [7, 5] : undefined,
-        }),
-      }),
-    );
+    const alpha = Math.round(opacity * 255).toString(16).padStart(2, '0');
+    const line = new Style({
+      stroke: new Stroke({ color: quality.color + alpha, width: quality.width, lineDash, lineCap: 'butt' }),
+      zIndex: priority * 2,
+    });
+    feature.setStyle(active ? [new Style({
+      stroke: new Stroke({ color: '#e8f4ff' + alpha, width: quality.width + 4, lineDash, lineCap: 'butt' }),
+      zIndex: priority * 2 - 1,
+    }), line] : line);
     features.push(feature);
   }
   for (const demand of network.demands) {

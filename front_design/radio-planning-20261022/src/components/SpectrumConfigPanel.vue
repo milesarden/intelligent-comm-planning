@@ -12,6 +12,8 @@
         <button class="btn primary" type="button" :disabled="!canEdit || locked" @click="open()"><i class="pi pi-plus" /> 新增来源</button>
         <label class="config-file">配置 JSON<input type="file" accept=".json,application/json" :disabled="!canEdit || locked" @change="readConfiguration" /></label>
       </form>
+      <p class="muted">配置 JSON 接受本页导出的采集源配置。导入观测数据请前往「频谱观测」→「显式导入」。</p>
+      <p v-if="chosenConfig" role="status">已选择 {{ chosenConfig }}</p>
       <p v-if="configReading || s.fileLoading" role="status">读取配置文件来源中</p>
       <p v-if="s.loading" role="status">读取中</p>
       <p v-if="s.error" class="error" role="alert">{{ s.error }}</p>
@@ -78,13 +80,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import DecisionDialog from './DecisionDialog.vue';
 import { createSpectrumSourcesStore } from '../stores/spectrum-sources';
-import { decodeSpectrumSourceConfigFile } from '../services/spectrum-source-validation';
+import { decodeLocalSpectrumSourceConfigFile } from '../services/spectrum-source-validation';
 import type { SpectrumSourceServices, SpectrumSourceVersion } from '../types/spectrum-source';
 import type { Decision, DecisionRequest } from '../types/resource-edit';
 const props = withDefaults(defineProps<{ services: SpectrumSourceServices; canView: boolean; canEdit: boolean; sessionGeneration: string; allowObservationSelection?: boolean }>(), { allowObservationSelection: true });
 const emit = defineEmits<{ 'dirty-change': [value: boolean]; 'busy-change': [value: boolean]; saved: [value: { sourceId: string; configRevision: string }]; 'select-source': [value: { sourceId: string; configRevision: string }] }>();
 const store = createSpectrumSourcesStore(props.services, () => props), s = store.state;
-const configReading = ref(false);
+const configReading = ref(false), chosenConfig = ref('');
 const locked = computed(() => s.busy || !!s.pending || s.fileLoading || configReading.value);
 const historical = ref<SpectrumSourceVersion | null>(null), decision = ref<DecisionRequest | null>(null);
 let resolve: ((value: Decision) => void) | undefined, configFileSerial = 0;
@@ -105,17 +107,18 @@ async function readConfiguration(event: Event) {
   if (!props.canView || !props.canEdit || locked.value) return;
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = '';
   if (!file) return;
+  chosenConfig.value = `${file.name}（${(file.size / 1024).toFixed(1)} KB）`;
   const serial = ++configFileSerial, generation = props.sessionGeneration;
   const current = () => serial === configFileSerial && generation === props.sessionGeneration && props.canView && props.canEdit;
   configReading.value = true; s.error = '';
   try {
     if (file.size > 2 * 1024 * 1024) throw new Error('配置JSON超过2MiB，未读取或截断');
     const text = await file.text(); if (!current()) return;
-    const parsed = decodeSpectrumSourceConfigFile(JSON.parse(text.replace(/^\uFEFF/, '')));
+    const parsed = decodeLocalSpectrumSourceConfigFile(JSON.parse(text.replace(/^\uFEFF/, '')));
     configReading.value = false;
     if (!await requestLeave() || !current()) return;
     historical.value = null; await store.fillConfig(parsed);
-  } catch (reason) { if (current()) s.error = reason instanceof Error ? reason.message : '配置文件无效'; }
+  } catch (reason) { if (current()) s.error = reason instanceof SyntaxError ? '文件不是有效的 JSON，请检查文件内容。' : reason instanceof Error ? reason.message : '配置文件无效'; }
   finally { if (serial === configFileSerial) configReading.value = false; }
 }
 async function download(row: SpectrumSourceVersion) {
@@ -125,7 +128,7 @@ async function download(row: SpectrumSourceVersion) {
     const url = URL.createObjectURL(blob), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'spectrum-source-' + row.configRevision + '.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (reason) { if (generation === props.sessionGeneration) s.error = reason instanceof Error ? reason.message : '导出失败'; }
 }
-function stop() { configFileSerial++; configReading.value = false; store.stop(); }
+function stop() { configFileSerial++; configReading.value = false; chosenConfig.value = ''; store.stop(); }
 // 宿主先完成未保存/忙态检查，再收起本页的浮层；被拒绝的切换不调用此方法。
 function finishLeave() {
   if (locked.value || store.dirty || decision.value) return false;

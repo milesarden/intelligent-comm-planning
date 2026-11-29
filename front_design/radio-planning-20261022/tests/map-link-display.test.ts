@@ -67,6 +67,8 @@ vi.mock('ol/Map', () => ({ default: class implements MapProbe {
   }
   getView() { return this.view; }
   getLayers() { return { getArray: () => this.layers }; }
+  addLayer(layer: BaseLayer) { this.layers.push(layer); }
+  removeLayer(layer: BaseLayer) { this.layers = this.layers.filter(item => item !== layer); }
   getPixelFromCoordinate() { return this.pixel; }
   getViewport() { return {addEventListener() {},removeEventListener() {}}; }
   getSize() { return [960, 640]; }

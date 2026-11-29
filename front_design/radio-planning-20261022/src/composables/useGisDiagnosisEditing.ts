@@ -90,6 +90,7 @@ export function useGisDiagnosisEditing() {
   function pick(type: FaultInput['objectType'], id: string) {
     const target = { objectType: type, objectId: id };
     if (!canEdit.value || busy.value || !drawing.value || !exists(target) || drawerOpen.value) return false;
+    if (type === 'NODE' && !diagnosis.draft?.faults.some(fault => key(fault) === key(target))) return false;
     const index = selected.value.findIndex(row => key(row) === key(target));
     if (index < 0) selected.value.push(target); else selected.value.splice(index, 1);
     focus.value = { type, id, nonce: ++focusSerial }; return true;
@@ -176,7 +177,7 @@ export function useGisDiagnosisEditing() {
     const current = () => attached && active.value && owner === contextKey.value && session === auth.generation;
     return {
       pick: (type: FaultInput['objectType'], id: string) => current() && pick(type, id),
-      node: (id: string) => current() && pick('NODE', id), link: (id: string) => current() && pick('LINK', id),
+      node: (id: string) => current() && locate('NODE', id), link: (id: string) => current() && pick('LINK', id),
       apply: (input: DiagnosisDraft) => current() && apply(input),
       dirty: (value: boolean) => { if (current() && readable.value) diagnosis.formDirty = value; },
     };

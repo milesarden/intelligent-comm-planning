@@ -12,6 +12,7 @@
       <p>按接收门限以上的余量分级；不是绝对场强等级。</p>
     </template>
     <p v-else>轮廓表示已计算达标格面的边界，保留盲区及未达标区域。</p>
+    <p v-if="deviceFrequencySources">{{ deviceFrequencySources }}</p>
     <p v-if="legend.local">格面分辨率 {{ legend.resolutionM }} m · 算法预测，非实测</p>
     <p v-else>历史预测结果，非实测</p>
   </section>
@@ -23,6 +24,11 @@ import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
 import { frozenCoverageLegend } from '../services/frozen-coverage-legend';
 const props = defineProps<{ overlay: FrozenCoverageOverlay | null }>();
 const legend = computed(() => frozenCoverageLegend(props.overlay));
+const deviceFrequencySources = computed(() => {
+  const parts = props.overlay?.result.devices.find(row => row.device_id === props.overlay?.deviceId)?.computations;
+  if (!parts?.length) return '';
+  return parts.map(part => `${part.freq_khz} kHz · ${part.frequency_source === 'FROZEN_DEVICE' ? '冻结设备工作频点' : '规划链路频点'}`).join(' / ');
+});
 const gradient = computed(() => legend.value?.local
   ? 'linear-gradient(to right,rgb(218,145,78),rgb(230,193,93),rgb(137,183,105),rgb(41,137,89))'
   : 'linear-gradient(to right,hsl(28,75%,62%),hsl(84,75%,47%),hsl(140,75%,32%))');

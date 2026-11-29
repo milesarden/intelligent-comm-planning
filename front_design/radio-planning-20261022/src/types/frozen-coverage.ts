@@ -44,7 +44,7 @@ export interface FrozenCoverageDevice {
   rx_bandwidth?:{value_khz:number|null;source:'EXPLICIT_COMPUTE_PARAMETER'|'FROZEN_MODEL_SINGLE_VALUE'|'UNSELECTED'|'UNKNOWN'};
   frozen_model?:Record<string,unknown>|null;frozen_antenna?:Record<string,unknown>|null;planned_parameters?:Record<string,unknown>|null;
   radio_parameters?:{tx_dbm:number;height:number;gain:number;sens:number;fmin:number;fmax:number;pattern:string;bw:number}|null;
-  computations:{freq_khz:number;link_ids:string[];shape:'CELLS'|'RINGS';skip_distance_m?:number|null;max_distance_m?:number;geojson:{type:'FeatureCollection';features:FrozenCoverageFeature[]}}[];
+  computations:{freq_khz:number;link_ids:string[];frequency_source?:'PLANNED_LINK'|'FROZEN_DEVICE';shape:'CELLS'|'RINGS';skip_distance_m?:number|null;max_distance_m?:number;geojson:{type:'FeatureCollection';features:FrozenCoverageFeature[]}}[];
 }
 export interface FrozenCoverageResult {
   schema_version:1|2;solution_id:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE'|'NOT_APPLICABLE';devices:FrozenCoverageDevice[];
@@ -53,7 +53,7 @@ export interface FrozenCoverageResult {
     parameters:FrozenCoverageParameters;dem_bbox:[number,number,number,number];units:{margin_db:'dB';frequency:'kHz';ring_radius:'m';field_strength?:'dBuV/m'};limitations:string[];
     field_strength?:{kind:'PREDICTED_FIELD_STRENGTH';unit:'dBuV/m';receiver_gain_dbi:0;conversion:string;grading_basis:'RECEIVER_THRESHOLD_MARGIN';medium_margin_db:10;strong_margin_db:20;grading_note:string;hf_geometry:string;vuhf_geometry:string}};
 }
-export interface FrozenCoverageCache extends FrozenCoverageSelectionBinding { state:'HIT'|'MISS'|'STALE';cache_key:string;anchor:FrozenCoverageAnchor;parameters:FrozenCoverageParameters;result:FrozenCoverageResult|null;reason:string }
+export interface FrozenCoverageCache extends FrozenCoverageSelectionBinding { inherited_from_plan_id?: string; state:'HIT'|'MISS'|'STALE';cache_key:string;anchor:FrozenCoverageAnchor;parameters:FrozenCoverageParameters;result:FrozenCoverageResult|null;reason:string }
 export interface FrozenCoverageJob extends FrozenCoverageSelectionBinding {
   job_id:string;request_id:string;state:'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'CANCELLED'|'INTERRUPTED';
   progress:number;stage:string;anchor:FrozenCoverageAnchor;cache_key:string;parameters:FrozenCoverageParameters;from_cache:boolean;cancel_requested:boolean;

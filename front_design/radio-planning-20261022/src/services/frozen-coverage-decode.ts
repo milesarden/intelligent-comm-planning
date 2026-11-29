@@ -247,7 +247,11 @@ function result(value:unknown,bound:FrozenCoverageAnchor,options:FrozenCoverageP
     if(!v4&&['reason_code','bandwidth_provenance'].some(key=>Object.hasOwn(device,key)))return fail();
     if(v4)v4Device(device);
     for(const computation of device.computations){const part=object(computation),frequency=number(part.freq_khz),geo=object(part.geojson);
-      if(frequency<=0||!['CELLS','RINGS'].includes(String(part.shape))||!strings(part.link_ids).length||geo.type!=='FeatureCollection'||!Array.isArray(geo.features))return fail();
+      const linkIds = strings(part.link_ids);
+      if (part.frequency_source === 'FROZEN_DEVICE') {
+        if (!v6 || linkIds.length || provenance.frequency_scope !== 'PLANNED_LINK_OR_FROZEN_DEVICE') return fail();
+      } else if (!linkIds.length || part.frequency_source !== undefined && (!v6 || part.frequency_source !== 'PLANNED_LINK')) return fail();
+      if(frequency<=0||!['CELLS','RINGS'].includes(String(part.shape))||geo.type!=='FeatureCollection'||!Array.isArray(geo.features))return fail();
       if(v5&&part.shape!==(device.band==='HF'?'RINGS':'CELLS'))return fail();
       if(v6&&part.shape!=='CELLS')return fail();
       count+=geo.features.length;if(count>300000)return fail();geo.features.forEach(value=>{
@@ -282,6 +286,8 @@ function result(value:unknown,bound:FrozenCoverageAnchor,options:FrozenCoverageP
 export function readFrozenCoverageCache(value:unknown,query:FrozenCoverageQuery,input:FrozenCoverageInput):FrozenCoverageCache {
   const row=object(value),bound=anchor(row.anchor,query),options=parameters(row.parameters,input);
   if(query.engineVersion!==undefined&&bound.engine_version!==query.engineVersion)return fail();
+  if (row.inherited_from_plan_id !== undefined && (row.state !== 'HIT' || bound.engine_version !== 'V01-6' ||
+    bound.plan_id.startsWith('PREVIEW-') || !/^PREVIEW-[A-Za-z0-9._:-]+$/.test(text(row.inherited_from_plan_id)))) return fail();
   if(!['HIT','MISS','STALE'].includes(String(row.state))||!/^FCC-[a-f0-9]{64}$/.test(text(row.cache_key)))return fail();
   selectionBinding(row,bound,query);
   if(row.state==='HIT')result(row.result,bound,options,query);else if(row.result!==null)return fail();text(row.reason);

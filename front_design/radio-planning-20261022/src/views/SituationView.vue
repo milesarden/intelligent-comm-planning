@@ -24,6 +24,7 @@
         >
       </div>
       <div class="toolbar">
+        <TerrainSceneSwitcher v-if="embeddedModule && env.unifiedTerrain" sync-embedded />
         <button
           class="btn small"
           :disabled="
@@ -922,7 +923,7 @@
             role="status"
             >{{ fault.notice.value || scene.notice }}</p
           >
-          <p>在地图连续点选节点或链路；选中节点后可选择所属设备，再配置故障。</p>
+          <p>点击站点查看所属设备，再选择需要标绘的设备。链路可在地图上直接选中。</p>
           <button
             class="btn primary small"
             :disabled="!fault.canEdit.value || fault.busy.value"
@@ -953,6 +954,7 @@
               >{{ device.id }}</button
             >
           </template>
+          <p v-else-if="faultSelectedNode">此站点在冻结方案中没有设备。</p>
           <h4>场景故障（{{ fault.draft.value?.faults.length ?? 0 }}）</h4>
           <button
             v-for="item in fault.draft.value?.faults ?? []"
@@ -1242,6 +1244,9 @@ import { loadGisRestoreCandidate } from '../services/gis-device-restore';
 import type { RestoreProposal } from '../types/device-trace';
 import { previewService } from '../services';
 import { env } from '../config/env';
+import TerrainSceneSwitcher from '../components/TerrainSceneSwitcher.vue';
+
+const embeddedModule = inject('embeddedModule', false);
 import GisObjectInfoPanel from '../components/GisObjectInfoPanel.vue';
 import LinkDetailPanel from '../components/LinkDetailPanel.vue';
 import CandidateLinkPanel from '../components/CandidateLinkPanel.vue';

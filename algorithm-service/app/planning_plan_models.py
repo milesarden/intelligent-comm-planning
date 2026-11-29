@@ -40,6 +40,7 @@ class PlanningPlan(Base):
     result_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     raw_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     outcome_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    confirmed_configuration: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False)
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     confirmed_at: Mapped[datetime | None] = mapped_column(

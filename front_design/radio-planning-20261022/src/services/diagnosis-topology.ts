@@ -2,13 +2,14 @@ import type { EChartsCoreOption } from 'echarts/core';
 import type { GraphSeriesOption } from 'echarts/charts';
 import type { PlanVersion } from '../types/domain';
 import type { DiagnosisPropagationPath, FaultInput } from '../types/diagnosis';
+import { DIAGNOSIS_LINK_STYLES, LINK_STATUS_STYLES, UNKNOWN_LINK_STATUS, type DiagnosisLinkStates } from '../config/link-status';
 import { diagnosisFaultVisual } from './diagnosis-display';
 
 const objectLabels = { NODE: '节点', DEVICE: '设备', LINK: '链路' };
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 // 分组坐标仅服务排版；不改变站点归属、通信端点或传播顺序。
-export function diagnosisTopology(network: PlanVersion, faults: FaultInput[], affectedNodes: string[], affectedLinks: string[], paths: DiagnosisPropagationPath[], expanded: string[], selected: Pick<FaultInput, 'objectType' | 'objectId'> | null, viewport = { width: 800, height: 500 }): EChartsCoreOption {
+export function diagnosisTopology(network: PlanVersion, faults: FaultInput[], affectedNodes: string[], affectedLinks: string[], paths: DiagnosisPropagationPath[], expanded: string[], selected: Pick<FaultInput, 'objectType' | 'objectId'> | null, viewport = { width: 800, height: 500 }, diagnosisStates?: DiagnosisLinkStates): EChartsCoreOption {
   const nodes: NonNullable<GraphSeriesOption['data']> = [], links: NonNullable<GraphSeriesOption['links']> = [];
   const positions = new Map<string, [number, number]>();
   const width = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 800;
@@ -64,11 +65,16 @@ export function diagnosisTopology(network: PlanVersion, faults: FaultInput[], af
   for (const link of network.links) {
     const injected = faults.find(f => f.objectType === 'LINK' && f.objectId === link.id), visual = injected && diagnosisFaultVisual(injected.faultType);
     const isSelected = selected?.objectType === 'LINK' && selected.objectId === link.id;
+    const state = diagnosisStates?.[link.id];
+    const diagnosis = state && DIAGNOSIS_LINK_STYLES[state];
+    const planning = LINK_STATUS_STYLES[link.state] ?? UNKNOWN_LINK_STATUS;
+    const color = diagnosis ? diagnosis.color : diagnosisStates ? planning.color : affectedLinks.includes(link.id) ? '#eb8392' : visual?.color ?? '#5489b4';
+    const width = diagnosisStates ? (diagnosis ? diagnosis.width : planning.width) + (isSelected ? 1.5 : 0) : isSelected ? 4 : injected ? 3 : 1;
     const label = { ...labelStyle, show: false, rotate: 0, formatter: () => link.id + (link.backup ? ' · 备份' : '') + (visual ? `\n场景注入 · ${visual.glyph} ${visual.label}` : '') };
     const edge = { id:`LINK:${link.id}`,name:link.id,source:`DEVICE:${link.deviceA}`,target:`DEVICE:${link.deviceB}`, label,
-      description: `链路：${escapeHtml(link.id)}<br/>端点设备：${escapeHtml(link.deviceA)} → ${escapeHtml(link.deviceB)}<br/>${link.backup ? '备份链路' : '规划链路'} · ${link.frequencyKhz} kHz<br/>${affectedLinks.includes(link.id) ? '受影响链路' : '未标记影响'}${visual ? `<br/>场景注入 · ${visual.glyph} ${visual.label}` : ''}`,
+      description: `链路：${escapeHtml(link.id)}<br/>端点设备：${escapeHtml(link.deviceA)} → ${escapeHtml(link.deviceB)}<br/>${link.backup ? '备份链路' : '规划链路'} · ${link.frequencyKhz} kHz<br/>规划状态：${planning.label}${diagnosis ? `<br/>诊断结果：${diagnosis.label}` : affectedLinks.includes(link.id) ? '<br/>受影响，诊断状态未提供' : ''}${visual ? `<br/>场景注入 · ${visual.glyph} ${visual.label}` : ''}`,
       emphasis: { label: { show: true } },
-      lineStyle:{color:affectedLinks.includes(link.id)?'#eb8392':visual?.color ?? '#5489b4',width:isSelected?4:injected?3:1,type:link.backup?'dashed' as const:'solid' as const} };
+      lineStyle:{color,width,type:link.backup?'dashed' as const:'solid' as const} };
     links.push(edge);
     const a = positions.get(edge.source), b = positions.get(edge.target);
     if ((isSelected || visual) && a && b) labels.push({ x: (a[0]+b[0])/2, y: (a[1]+b[1])/2, size: 0, priority: isSelected ? 0 : 1, edge: true, label });

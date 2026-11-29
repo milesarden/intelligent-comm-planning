@@ -343,7 +343,7 @@ onScopeDispose(() => {
   if (typeof window !== 'undefined') window.removeEventListener('beforeunload', beforeUnload);
 });
 const beforeUnload = (event: BeforeUnloadEvent) => {
-  if (props.visible && (dirty.value || working.value)) { event.preventDefault(); event.returnValue = ''; }
+  if (!auth.sceneRedirecting && props.visible && (dirty.value || working.value)) { event.preventDefault(); event.returnValue = ''; }
 };
 onMounted(() => { if (typeof window !== 'undefined') window.addEventListener('beforeunload', beforeUnload); });
 defineExpose({ requestLeave });

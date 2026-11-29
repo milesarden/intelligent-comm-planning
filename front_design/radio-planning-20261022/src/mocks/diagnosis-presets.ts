@@ -1,12 +1,15 @@
-import type { DiagnosisPreset, DiagnosisResult, FaultInput, FaultType } from '../types/diagnosis';
+import type { DiagnosisPreset, DiagnosisResult, DiagnosisSymptom, FaultInput, FaultType } from '../types/diagnosis';
 
 // 现象名称取自附件字典；规则、影响和建议均为独立教学常量，不执行诊断计算。
-export const diagnosisSymptoms = [
+export const diagnosisSymptoms: DiagnosisSymptom[] = [
   '发射时驻波比告警', '功率表读数接近零', '设备自检报功放故障码', '电源指示灯熄灭',
   '对端完全失联', '误码率突增至不可用', '握手超时', '吞吐率跌至零',
   '收信底噪明显抬升', '特定频点不可用其余正常', '信噪比骤降但发射自检正常',
   '频率配置与对端不一致', '加密参数不匹配无法建链', '跳频图案不同步', '协议版本不一致',
-].map((label, index) => ({ id: `SY-${String(index + 1).padStart(4, '0')}`, label }));
+].map((label, index) => ({
+  id: `SY-${String(index + 1).padStart(4, '0')}`, label,
+  objectTypes: index < 4 ? ['DEVICE'] : [4, 5, 6, 7, 8, 10].includes(index) ? ['LINK'] : ['NODE', 'DEVICE', 'LINK'],
+}));
 export const diagnosisInterferenceIds = ['IF-DG-01', 'IF-DG-02'];
 export const diagnosisPhases = ['排队校验', '规则与图谱诊断', '融合与根因定位', '影响范围分析', '修复建议整理', '报告就绪'];
 export const faultLabels: Record<FaultType, string> = { HW_FAILURE: '硬件故障', LINK_DOWN: '链路中断', SW_CONFIG: '软件配置异常', EMI: '电磁干扰' };

@@ -10,7 +10,7 @@ export function useDiagnosisLeaveGuard() {
   onBeforeUnmount(release);
   // 已提交记录已持久化，离页只停止轮询；未保存输入必须明确处理。
   const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (!diagnosis.dirty && !diagnosis.locked) return;
+    if (auth.sceneRedirecting || (!diagnosis.dirty && !diagnosis.locked)) return;
     event.preventDefault(); event.returnValue = '';
   };
   const focus = () => { void diagnosis.refreshSources(); };

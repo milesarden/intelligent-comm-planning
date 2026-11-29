@@ -177,13 +177,15 @@ export interface DiagnosisWorkspace {
   receipts: { requestId: string; signature: string; entityIds: string[] }[];
 }
 export interface DiagnosisSources { plans: PlanVersion[]; error: string | null }
+export interface DiagnosisSymptom { id: string; label: string; objectTypes?: FaultInput['objectType'][] }
+
 export interface DiagnosisLoaded {
   workspace: DiagnosisWorkspace | null;
   error: string | null;
   presets: DiagnosisPreset[];
   legacy: DiagnosisRecord[];
   sources: DiagnosisSources;
-  symptoms: { id: string; label: string }[];
+  symptoms: DiagnosisSymptom[];
   interferenceIds: string[];
 }
 export interface DiagnosisImportPreview {

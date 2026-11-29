@@ -72,10 +72,19 @@
     </section>
     <details v-if="status.importable">
       <summary>显式导入构造状态</summary>
+      <p>当前台账资源版本 <code>{{ status.revision }}</code>
+        <button type="button" class="btn small" :disabled="!status.revision" @click="copyRevision">复制版本</button>
+      </p>
+      <button type="button" class="btn small" :disabled="!templateDevice || !status.revision || localBusy" @click="downloadTemplate">下载当前台账版本的状态 JSON 示例</button>
+      <p v-if="!templateDevice">读取设备列表后可下载示例。</p>
+      <p v-if="fileName">已选择 {{ fileName }}</p>
+      <p v-if="versionMismatch" role="status">文件版本 {{ fileRevision }} 与当前台账版本 {{ status.revision }} 不一致。保存资源、上下架设备或切换地形场景都可能造成版本差异。</p>
+      <label v-if="versionMismatch"><input v-model="rebindConfirmed" type="checkbox" :disabled="localBusy || !!status.pendingImport" />按当前台账校验设备归属和型号后导入</label>
       <label>构造状态 JSON 文件<input ref="fileInput" type="file" accept=".json,application/json" :disabled="localBusy || !!status.pendingImport" @change="readFile" /></label>
       <label>原始导入请求<textarea v-model="raw" aria-label="状态导入 JSON" rows="8" :disabled="localBusy || !!status.pendingImport" /></label>
       <div class="toolbar">
         <button class="btn" :disabled="!entry.available.value || localBusy || !!status.pendingImport" @click="submit">校验并导入</button>
+        <button v-if="status.requestConflict" type="button" class="btn small" :disabled="localBusy || !!status.pendingImport" @click="renewRequest">生成新请求编号</button>
         <button v-if="status.pendingImport" class="btn" :disabled="status.busy" @click="status.verifyImport">核实原导入编号</button>
         <button v-if="status.importNotFound && status.pendingImport" class="btn" :disabled="status.busy" @click="status.submitImport(status.pendingImport)">原号重试导入</button>
         <button v-if="status.importNotFound" class="btn" :disabled="localBusy" @click="status.discardImportNotFound">放弃未查到导入（仅本地）</button>
@@ -90,11 +99,14 @@ import { computed, onScopeDispose, ref, shallowRef, useId, watch } from 'vue';
 import { useResourceStatusEntry } from '../stores/resource-status';
 import { useAuthStore } from '../stores/auth';
 import type { DeviceStatusClient } from '../services/device-status-http';
+import { randomUuid } from '../services/random-uuid';
+import { deviceStatusSchema, type DeviceStatusImport } from '../types/device-status-snapshot';
 import { validateStatusImport } from '../services/device-status-decode';
 import type { DeviceStatusHeader, DeviceStatusReceipt, StatusFilter, StatusPage } from '../types/device-status-snapshot';
 const props = withDefaults(defineProps<{
   enabled?: boolean; selectedIds?: string[]; hiddenCount?: number; pausedReason?: string;
   resourceRevision: string | undefined; total: number | null; queryBusy?: boolean; services?: DeviceStatusClient; allowImport?: boolean;
+  templateDevice?: { id: string; stationId: string; modelId: string } | null;
   allowFollow?: boolean; completeSnapshot?: boolean; backgroundEnabled?: boolean;
 }>(), { enabled: true, hiddenCount: 0, allowImport: false, allowFollow: false, completeSnapshot: false, backgroundEnabled: true });
 const emit = defineEmits<{
@@ -106,6 +118,13 @@ const entry = useResourceStatusEntry(() => props.enabled && !props.queryBusy, ()
 const status = entry.status, raw = ref(''), parseError = ref('');
 const fileInput = ref<HTMLInputElement | null>(null), fileName = ref(''), fileBusy = ref(false), leaveNotice = ref('');
 const acceptedInput = ref({ raw: '', fileName: '' });
+const rebindConfirmed = ref(false);
+const fileRevision = computed(() => {
+  try { const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value); return value.base_revision; }
+  catch { return ''; }
+});
+const versionMismatch = computed(() => !!fileRevision.value && !!status.revision && fileRevision.value !== status.revision);
+watch([raw, () => status.revision], () => { rebindConfirmed.value = false; });
 let submittedInput: { requestId: string; raw: string; fileName: string } | null = null;
 const dirtyInput = computed(() => raw.value !== acceptedInput.value.raw || fileName.value !== acceptedInput.value.fileName);
 const localBusy = computed(() => status.busy || fileBusy.value);
@@ -179,7 +198,7 @@ async function readFile(event: Event) {
   if (status.busy || status.pendingImport) return;
   const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return;
   // 换文件即废弃旧原文；新文件失败时不能提交上一份内容。
-  raw.value = ''; fileName.value = file.name; parseError.value = ''; submittedInput = null;
+  raw.value = ''; fileName.value = `${file.name}（${(file.size / 1024).toFixed(1)} KB）`; parseError.value = ''; submittedInput = null;
   const serial = ++fileSerial; fileBusy.value = false;
   if (file.size > 2 * 1024 * 1024) { parseError.value = '导入文件不能超过 2 MiB'; return; }
   fileBusy.value = true;
@@ -187,12 +206,48 @@ async function readFile(event: Event) {
   catch { if (serial === fileSerial) parseError.value = '文件读取失败'; }
   finally { if (serial === fileSerial) fileBusy.value = false; }
 }
+async function copyRevision() {
+  try { await navigator.clipboard.writeText(status.revision); }
+  catch { parseError.value = '复制失败，可选中上方资源版本号后手动复制。'; }
+}
+function downloadTemplate() {
+  const device = props.templateDevice;
+  if (!device || !status.revision) return;
+  const example: DeviceStatusImport = {
+    schema_version: deviceStatusSchema, context: 'ledger', request_id: randomUuid(),
+    base_revision: status.revision, data_origin: 'SYNTHETIC_INTEGRATION',
+    source_label: '当前台账设备状态示例', provenance_note: '仅为接口联调示例，状态未采集。',
+    records: [{ device_id: device.id, node_id: device.stationId, model_id: device.modelId,
+      observed_at: null, status: null, alert: null, unknown_reasons: ['示例未提供实际观测'] }],
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(example, null, 2)], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `设备状态示例-${status.revision}.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function renewRequest() {
+  try {
+    const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value);
+    raw.value = JSON.stringify({ ...value, request_id: randomUuid() }, null, 2);
+  } catch { parseError.value = '请先修正状态 JSON。'; }
+}
 async function submit() {
   if (!entry.available.value || localBusy.value) return;
   try {
-    const value: unknown = JSON.parse(raw.value); validateStatusImport(value); parseError.value = '';
-    submittedInput = { requestId: value.request_id, raw: raw.value, fileName: fileName.value };
-    await status.submitImport(value);
+    const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value); parseError.value = '';
+    if (value.base_revision !== status.revision && !rebindConfirmed.value) {
+      parseError.value = '请先确认按当前台账校验后导入，或使用当前版本的设备状态文件。';
+      return;
+    }
+    const note = `原文件资源版本 ${value.base_revision}，由操作员确认按当前台账重新校验。`;
+    const request = value.base_revision === status.revision ? value : {
+      ...value, base_revision: status.revision, request_id: randomUuid(),
+      provenance_note: `${note} ${value.provenance_note}`.slice(0, 1000),
+    };
+    submittedInput = { requestId: request.request_id, raw: raw.value, fileName: fileName.value };
+    await status.submitImport(request);
   }
   catch (e) { parseError.value = e instanceof Error ? e.message : '导入 JSON 无效'; }
 }

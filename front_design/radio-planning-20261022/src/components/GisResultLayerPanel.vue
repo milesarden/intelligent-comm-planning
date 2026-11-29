@@ -31,7 +31,7 @@
         type="range"
         min="0"
         max="1"
-        step="0.1"
+        step="0.05"
         :value="row.opacity"
         :disabled="!row.available"
         :aria-label="`${row.label}透明度`"

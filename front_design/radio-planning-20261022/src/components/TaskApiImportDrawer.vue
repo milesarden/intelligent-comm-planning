@@ -108,13 +108,15 @@
           }}
           条需求。</p
         ><p>变化字段：{{ task.importPreview.differences.map((d) => uiField(d.field)).join('、') || '无' }}</p
-        ><button
-          class="btn primary"
-          :disabled="!task.editable || task.importBusy"
-          @click="task.applyImport()"
-          >确认替换当前草稿</button
-        ></div
-      >
+        ></div>
+    </template>
+    <template #footer>
+      <span v-if="task.importPreview?.issues.length" role="status">请修正预检问题后重新校验。</span>
+      <button
+        class="btn primary"
+        :disabled="!ready || reading || task.importBusy || !task.importPreview?.input || !!task.importPreview.issues.length"
+        @click="task.applyImport()"
+      >确认替换当前草稿</button>
     </template>
   </AppDrawer>
 </template>
@@ -141,9 +143,12 @@ const ready = computed(() => task.editable && !task.loading && !!task.draft && !
 async function choose(event: Event) {
   const files = Array.from((event.target as HTMLInputElement).files ?? []);
   fileError.value = '';
+  task.importFiles = [];
+  task.importPreview = null;
+  const extensions = files.map((file) => file.name.split('.').at(-1)?.toLowerCase());
   if (
-    !files.length ||
-    files.length > 2 ||
+    !(extensions.length === 1 && extensions[0] === 'xlsx' ||
+      extensions.length === 2 && extensions.every((ext) => ext === 'csv')) ||
     files.some((f) => !f.size || f.size > TASK_MAX_FILE_BYTES)
   ) {
     fileError.value = '选择一个 XLSX 或两个 CSV，单文件最多 5 MiB。';

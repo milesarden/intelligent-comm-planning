@@ -134,7 +134,9 @@ def _source_loader(factory, plan_id, task_id, snapshot_id, *, audit_context=None
                     "input_version": plan.revision_id, "condition_version": plan.condition_version,
                     "resource_revision": plan.resource_revision, "resource_content_hash": frozen["content_hash"],
                     "input_snapshot": deepcopy(plan.input_snapshot), "raw_snapshot": deepcopy(plan.raw_snapshot),
-                    "tables": deepcopy(frozen["tables"])}
+                    "tables": deepcopy(frozen["tables"]),
+                    "candidate_plan_id": ("PREVIEW-" + plan.job_id
+                                          if plan.state == "CONFIRMED" and plan.parent_plan_id and plan.job_id else None)}
     except DatabaseConfigurationError as exc:
         raise CoverageServiceError("覆盖数据库未配置", 5001, 503) from exc
     except (datasets.ResourceDatasetError, SQLAlchemyError) as exc:
@@ -285,7 +287,7 @@ class FrozenCoverageService:
             raise CoverageServiceError("覆盖作业未能持久保存，不能视为已接受", 5002, 503) from exc
 
     def _scan(self):
-        requests, caches = {}, {}
+        requests, caches, dates = {}, {}, {}
         if self.root.exists():
             for path in sorted(self.root.glob("FCJ-*.json")):
                 job = self._job(path.stem)
@@ -295,7 +297,9 @@ class FrozenCoverageService:
                 requests[rid] = job["job_id"]
                 if job["state"] == "SUCCESS" and job.get("result") is not None:
                     self._result(job)
-                    caches[job["cache_key"]] = job["job_id"]
+                    key, stamp = job["cache_key"], (job["updated_at"], job["job_id"])
+                    if key not in dates or stamp > dates[key]:
+                        dates[key], caches[key] = stamp, job["job_id"]
         self._requests, self._caches = requests, caches
 
     def start(self):
@@ -505,6 +509,11 @@ class FrozenCoverageService:
             if len(self._active) >= 64:
                 raise CoverageServiceError("覆盖排队数量已达限额", 1206, 409)
             cached = self._cached(key)
+            if cached and cached["provenance"].get("frequency_scope") is None and any(
+                    row.get("work_freq_khz") not in (None, "")
+                    for row in source["raw_snapshot"]["detail"].get("devices", []) + source["tables"].get("device.csv", [])):
+                # 显式重算可替换旧的仅按链路计算缓存，旧数据在新作业成功前仍可读取。
+                cached = None
             if self.fingerprint() != anchor["terrain_fingerprint"]:
                 raise CoverageServiceError("冻结DEM已变化，不能复用或计算该缓存", 1205, 409)
             stamp, jid = _now(), "FCJ-" + uuid.uuid4().hex
@@ -544,6 +553,10 @@ class FrozenCoverageService:
             if self._thread is None:
                 self._scan()
             result = self._cached(key)
+        return self._cache_view(anchor, options, bandwidth_selection_id, selection_hash, result)
+
+    def _cache_view(self, anchor, options, selection_id, selection_hash, result, inherited=None):
+        version = anchor["engine_version"]
         if version in ("V01-5", "V01-6") and result is not None:
             # 原生逐公里/逐格剖面留在已校验持久文件；GIS只需要显示面。
             # 不把重复的原始采样随每次读取发送到浏览器（全网可达近100MB）。
@@ -552,29 +565,50 @@ class FrozenCoverageService:
                     for raw_key in ("cells", "radial_samples", "rings"):
                         part.pop(raw_key, None)
         stale = self.fingerprint() != anchor["terrain_fingerprint"]
-        return dict(state="STALE" if stale else "HIT" if result is not None else "MISS", cache_key=key,
+        view = dict(state="STALE" if stale else "HIT" if result is not None else "MISS",
+                    cache_key=_cache_key(anchor, options, selection_id, selection_hash),
                     anchor=anchor, parameters=options, result=None if stale else result,
-                    bandwidth_selection_id=bandwidth_selection_id, bandwidth_selection_hash=selection_hash,
+                    bandwidth_selection_id=selection_id, bandwidth_selection_hash=selection_hash,
                     reason="冻结DEM已变化，原缓存不可用于当前展示" if stale else "" if result is not None else "尚无已发布的冻结覆盖缓存")
+        if inherited is not None and view["state"] == "HIT":
+            view["inherited_from_plan_id"] = inherited
+        return view
 
     def latest_cache(self, plan_id, task_id, snapshot_id, *, engine_version=None, audit_context=None):
         """只读恢复同一冻结来源的最近成功计算及其真实参数/带宽选择。"""
         version = ENGINE_VERSION if engine_version is None else engine_version
         if version not in ENGINE_VERSIONS:
             raise CoverageServiceError("覆盖缓存引擎版本无效")
-        _, anchor = self._source(plan_id, task_id, snapshot_id, audit_context=audit_context)
+        source, anchor = self._source(plan_id, task_id, snapshot_id, audit_context=audit_context)
         anchor["engine_version"] = version
+        candidate = source.get("candidate_plan_id") if version == "V01-6" else None
         with self._lock:
             if self._storage_fault:
                 raise self._storage_fault
             if self._thread is None:
                 self._scan()
-            matches = [job for jid in set(self._requests.values())
-                       if (job := self._job(jid))["state"] == "SUCCESS" and job["anchor"] == anchor]
-            latest = max(matches, key=lambda job: (job["updated_at"], job["job_id"]), default=None)
-        return self.cache(plan_id, task_id, snapshot_id, latest["parameters"] if latest else {},
-                          bandwidth_selection_id=latest.get("bandwidth_selection_id") if latest else None,
-                          engine_version=version, audit_context=audit_context)
+            # 用户重新选择已有缓存也算最近成功请求，正文始终来自已核验的实际结果。
+            candidate_anchor = {**anchor, "plan_id": candidate} if candidate else None
+            latest = inherited_job = None
+            for jid in set(self._requests.values()):
+                job = self._job(jid)
+                if job["state"] != "SUCCESS":
+                    continue
+                stamp = (job["updated_at"], job["job_id"])
+                if job["anchor"] == anchor:
+                    if latest is None or stamp > (latest["updated_at"], latest["job_id"]):
+                        latest = job
+                elif job["anchor"] == candidate_anchor:
+                    if inherited_job is None or stamp > (inherited_job["updated_at"], inherited_job["job_id"]):
+                        inherited_job = job
+            inherited = None
+            if latest is None and inherited_job is not None:
+                latest, inherited = inherited_job, candidate
+            result = self._cached(latest["cache_key"]) if latest is not None else None
+        return self._cache_view(anchor, latest["parameters"] if latest else _parameters({}),
+                                latest.get("bandwidth_selection_id") if latest else None,
+                                latest.get("bandwidth_selection_hash") if latest else None,
+                                result, inherited)
 
     def get_job(self, job_id, *, plan_id, task_id, snapshot_id, actor_id, audit_context=None):
         with self._lock:

@@ -30,7 +30,7 @@
           :disabled="!auth.can('diagnosis.scenario')"
         />
         <label
-          v-for="symptom in symptoms"
+          v-for="symptom in batchOptions"
           :key="symptom.id"
           class="check"
           ><input
@@ -58,28 +58,26 @@
           />
           故障 {{ index + 1 }}</legend
         >
-        <label
-          >故障对象<select
-            :value="key(fault)"
-            @change="chooseObject(index, ($event.target as HTMLSelectElement).value)"
-            ><option
-              v-for="object in objects"
-              :key="object.key"
-              :value="object.key"
-              >{{ object.label }}</option
-            ><option
-              v-if="!objects.some((o) => o.key === key(fault))"
-              :value="key(fault)"
-              >{{ key(fault) }} · 不在当前网络</option
-            ></select
-          ></label
-        >
+        <label :for="`diagnosis-fault-object-${index}`">故障对象</label>
+        <Select
+          :input-id="`diagnosis-fault-object-${index}`"
+          :model-value="key(fault)"
+          :options="choicesFor(fault)"
+          option-label="label"
+          option-value="key"
+          filter
+          filter-placeholder="搜索设备、站点或链路编号"
+          empty-filter-message="未找到匹配对象"
+          @update:model-value="(value: string) => chooseObject(index, value)"
+        />
         <DiagnosisFaultTypePicker
           :model-value="fault.faultType"
           :label="'故障 ' + (index + 1) + ' 类型'"
+          :allowed-types="allowedFaultTypes[fault.objectType]"
           :disabled="!auth.can('diagnosis.scenario')"
           @update:model-value="
             (value) => {
+              if (fault.faultType !== value) fault.symptomIds = [];
               fault.faultType = value;
               if (value !== 'EMI') fault.interferenceId = null;
             }
@@ -90,7 +88,7 @@
           ><p v-if="!fault.symptomIds.length" class="evidence-warning" role="status"
             >尚未选择故障现象。上方类型只是注入假设；请按观察勾选现象，否则无法据此识别根因。</p
           ><label
-            v-for="symptom in symptoms"
+            v-for="symptom in symptomsFor(fault)"
             :key="symptom.id"
             class="check"
             ><input
@@ -98,7 +96,11 @@
               type="checkbox"
               :value="symptom.id"
             />{{ symptom.label }}</label
-          ></details
+          ><p v-if="historicalSymptoms(fault).length" class="evidence-warning">历史已选现象可保留或取消。</p>
+          <label v-for="item in historicalSymptoms(fault)" :key="item.id" class="check">
+            <input type="checkbox" checked @change="fault.symptomIds = fault.symptomIds.filter(id => id !== item.id)" />
+            {{ item.label }}（{{ item.id }}）
+          </label></details
         >
         <label
           >发生时间（可空，需带时区）<input
@@ -163,16 +165,17 @@ import { useAuthStore } from '../stores/auth';
 const auth = useAuthStore();
 import { computed, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
+import Select from 'primevue/select';
 import DiagnosisFaultTypePicker from './DiagnosisFaultTypePicker.vue';
 import type { PlanVersion } from '../types/domain';
-import type { DiagnosisDraft, DiagnosisIssue, FaultInput, FaultType } from '../types/diagnosis';
+import type { DiagnosisDraft, DiagnosisIssue, DiagnosisSymptom, FaultInput, FaultType } from '../types/diagnosis';
 import { previewService } from '../services';
 import { useDiagnosisStore } from '../stores/diagnosis';
 const props = defineProps<{
   visible: boolean;
   draft: DiagnosisDraft;
   network: PlanVersion;
-  symptoms: { id: string; label: string }[];
+  symptoms: DiagnosisSymptom[];
   interferenceIds: string[];
   selected: { objectType: FaultInput['objectType']; objectId: string }[];
 }>();
@@ -185,11 +188,24 @@ const selectedKeys = ref<string[]>([]),
 const batchType = ref<FaultType>('HW_FAILURE'),
   batchSymptoms = ref<string[]>([]);
 const key = (f: Pick<FaultInput, 'objectType' | 'objectId'>) => `${f.objectType}:${f.objectId}`;
+const appliesTo = (symptom: DiagnosisSymptom, type: FaultInput['objectType']) =>
+  symptom.objectTypes?.includes(type) ?? true;
+const symptomsFor = (fault: FaultInput) => props.symptoms.filter(symptom => appliesTo(symptom, fault.objectType));
+const historicalSymptoms = (fault: FaultInput) => {
+  const available = new Set(symptomsFor(fault).map(row => row.id));
+  return fault.symptomIds.filter(id => !available.has(id))
+    .map(id => ({ id, label: props.symptoms.find(row => row.id === id)?.label ?? '现象名称未提供' }));
+};
+const batchOptions = computed(() => {
+  const types = new Set(local.value.faults.filter(fault => selectedKeys.value.includes(key(fault))).map(fault => fault.objectType));
+  return types.size ? props.symptoms.filter(symptom => [...types].every(type => appliesTo(symptom, type))) : [];
+});
+watch(batchOptions, rows => {
+  const candidates = new Set(rows.map(row => row.id));
+  const next = batchSymptoms.value.filter(id => candidates.has(id));
+  if (next.length !== batchSymptoms.value.length) batchSymptoms.value = next;
+});
 const objects = computed(() => [
-  ...props.network.inputSnapshot.stations.map((n) => ({
-    key: `NODE:${n.id}`,
-    label: `节点 · ${n.name} (${n.id})`,
-  })),
   ...props.network.inputSnapshot.devices.map((d) => ({
     key: `DEVICE:${d.id}`,
     label: `设备 · ${d.id} / ${d.stationId}`,
@@ -199,6 +215,18 @@ const objects = computed(() => [
     label: `链路 · ${l.id} / ${l.a} → ${l.b}`,
   })),
 ]);
+// 与诊断服务 ALLOWED_OBJECTS 一致；保留旧场景中的节点记录。
+const allowedFaultTypes: Record<FaultInput['objectType'], FaultType[]> = {
+  DEVICE: ['HW_FAILURE', 'SW_CONFIG'],
+  LINK: ['LINK_DOWN', 'EMI'],
+  NODE: ['HW_FAILURE', 'SW_CONFIG', 'EMI'],
+};
+const choicesFor = (fault: FaultInput) => {
+  if (objects.value.some(object => object.key === key(fault))) return objects.value;
+  const station = props.network.inputSnapshot.stations.find(node => node.id === fault.objectId);
+  return [{ key: key(fault), label: fault.objectType === 'NODE' && station
+    ? `历史节点 · ${station.name} (${station.id})` : `${key(fault)} · 不在当前网络` }, ...objects.value];
+};
 watch(
   () => props.visible,
   (visible) => {
@@ -222,17 +250,21 @@ watch(local, () => emit('dirty', JSON.stringify(local.value) !== JSON.stringify(
   deep: true,
 });
 function chooseObject(index: number, value: string) {
-  const [objectType, objectId] = value.split(':');
   const f = local.value.faults[index];
-  f.objectType = objectType as FaultInput['objectType'];
-  f.objectId = objectId;
+  if (!value || value === key(f) || !objects.value.some(object => object.key === value)) return;
+  const endOfType = value.indexOf(':');
+  f.objectType = value.slice(0, endOfType) as FaultInput['objectType'];
+  f.objectId = value.slice(endOfType + 1);
+  if (!allowedFaultTypes[f.objectType].includes(f.faultType)) f.faultType = allowedFaultTypes[f.objectType][0];
+  f.symptomIds = [];
+  if (f.faultType !== 'EMI') f.interferenceId = null;
 }
 function add() {
   const unused = objects.value.find((o) => !local.value.faults.some((f) => key(f) === o.key));
   if (!unused) return;
   const [objectType, objectId] = unused.key.split(':');
   local.value.faults.push({
-    objectType: objectType as 'NODE',
+    objectType: objectType as FaultInput['objectType'],
     objectId,
     faultType: objectType === 'LINK' ? 'LINK_DOWN' : 'HW_FAILURE',
     symptomIds: [],
@@ -257,7 +289,8 @@ async function applyBatch() {
   for (const f of candidate.faults)
     if (selectedKeys.value.includes(key(f))) {
       f.faultType = batchType.value;
-      f.symptomIds = [...batchSymptoms.value];
+      const available = new Set(batchOptions.value.map(row => row.id));
+      f.symptomIds = batchSymptoms.value.filter(id => available.has(id));
       if (f.faultType !== 'EMI') f.interferenceId = null;
     }
   try {

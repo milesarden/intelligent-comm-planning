@@ -5,6 +5,26 @@ export type TerrainScene = 'hills' | 'plain';
 
 export const terrainScenePaths = { hills: '/', plain: '/scenes/plain/' } as const;
 export const plainTerrainApiBase = terrainScenePaths.plain + 'api/v1';
+export const embeddedTerrainSceneKey = 'radio-planning.embedded-terrain-scene';
+
+export function embeddedTerrainRedirect(current: string): string | undefined {
+  const source = new URL(current);
+  if (!isEmbeddedPath(source.hash.slice(1))) return;
+
+  let scene: string | null;
+  try {
+    scene = window.localStorage.getItem(embeddedTerrainSceneKey);
+  } catch {
+    return;
+  }
+  if (scene !== 'hills' && scene !== 'plain') return;
+  if (isPlainTerrainPath(source.pathname) === (scene === 'plain')) return;
+  return terrainSceneUrl(current, scene);
+}
+
+export function isPlainTerrainPath(path: string): boolean {
+  return path === terrainScenePaths.plain.slice(0, -1) || path.startsWith(terrainScenePaths.plain);
+}
 
 export function terrainSceneUrl(current: string, scene: TerrainScene): string {
   const source = new URL(current);

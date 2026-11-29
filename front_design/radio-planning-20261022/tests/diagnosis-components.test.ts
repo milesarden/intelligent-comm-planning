@@ -18,6 +18,7 @@ import type { FaultType, DiagnosisDraft } from '../src/types/diagnosis';
 // 同型编译与基础宿主复用公共工具，业务夹具和生命周期保持本地。
 import { clientTemplate, node, renderer, find, all, textOf, type HostNode } from './helpers/vue-client';
 
+vi.mock('primevue/select', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/AppDrawer.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return {default:defineComponent({props:['visible'],setup(props,{slots}) { return () => props.visible ? h('drawer-probe', [slots.default?.(),slots.footer?.()]) : null; }})};
@@ -68,14 +69,29 @@ describe('故障类型选择及场景配置', () => {
     expect(find(s.root,n=>n.props['aria-label']==='故障类型：电磁干扰')!.props.disabled).toBe(true);
     expect(textOf(s.root)).toContain('场景注入类型，不改变设备运行状态');
   });
-  it('单条类型选择沿用对象适配校验，不兼容时不应用', async () => {
+  it('单条类型只显示适用于对象的故障类型，应用时仍调用校验', async () => {
     const network=plan(),draft:DiagnosisDraft={name:'单条类型',description:'',planId:network.id,faults:structuredClone(diagnosisPresets[0].faults)};
     const validate=vi.spyOn(previewService,'validateDiagnosisScenario').mockImplementation(async value=>validateDiagnosisDraft(value,network)),apply=vi.fn(),before=JSON.stringify(draft);
     const s=mount(()=>h(DiagnosisScenarioDrawer,{visible:true,draft,network,symptoms:diagnosisSymptoms,interferenceIds:[],selected:[],onApply:apply}));
-    await radio(s.root,'故障 1 类型：链路中断');await click(s.root,'应用到场景草稿');
-    expect(validate).toHaveBeenCalledOnce();expect(apply).not.toHaveBeenCalled();expect(textOf(s.root)).toContain('故障类型不适用于该对象');
+    expect(find(s.root,n=>n.props['aria-label']==='故障 1 类型：链路中断')).toBeUndefined();
+    expect(apply).not.toHaveBeenCalled();
     await radio(s.root,'故障 1 类型：软件配置异常');await click(s.root,'应用到场景草稿');
-    expect(apply.mock.calls[0][0].faults[0].faultType).toBe('SW_CONFIG');expect(JSON.stringify(draft)).toBe(before);
+    expect(validate).toHaveBeenCalledOnce();expect(apply.mock.calls[0][0].faults[0].faultType).toBe('SW_CONFIG');expect(JSON.stringify(draft)).toBe(before);
+  });
+  it('按设备和链路筛选故障现象，共通现象仍可选', () => {
+    const network = plan();
+    const preset = diagnosisPresets.find(row => row.id === 'balanced:multiple')!;
+    const draft: DiagnosisDraft = { name: '对象现象', description: '', planId: network.id, faults: structuredClone(preset.faults) };
+    const app = mount(() => h(DiagnosisScenarioDrawer, {
+      visible: true, draft, network, symptoms: diagnosisSymptoms, interferenceIds: ['IF-DG-01'], selected: [],
+    }));
+    const groups = all(app.root, node => node.tag === 'details' && textOf(node.children[0]).startsWith('现象'));
+    expect(groups).toHaveLength(2);
+    expect(textOf(groups[0])).toContain('发射时驻波比告警');
+    expect(textOf(groups[0])).not.toContain('误码率突增至不可用');
+    expect(textOf(groups[1])).not.toContain('发射时驻波比告警');
+    expect(textOf(groups[1])).toContain('误码率突增至不可用');
+    expect(groups.every(group => textOf(group).includes('频率配置与对端不一致'))).toBe(true);
   });
   it('批量类型整体校验，失败不部分应用，成功仍需应用到草稿', async () => {
     const network=plan(),faults=structuredClone(diagnosisPresets.find(row=>row.id==='balanced:multiple')!.faults);
@@ -145,7 +161,7 @@ describe('拓扑的类型标识与原状态', () => {
     const probe=find(s.root,n=>n.tag==='chart-probe')!,series=(probe.props.option as {series:any[]}).series[0];
     const device=series.data.find((n:any)=>n.id==='DEVICE:DV-0027'),link=series.links.find((n:any)=>n.id==='LINK:LINK-B');
     expect(device.itemStyle.color).toBe('#e47589');expect(device.symbol).toBe('diamond');expect(device.label.formatter()).toContain('场景注入 · ◆ 硬件故障');
-    expect(link.lineStyle.color).toBe('#eb8392');expect(link.label.formatter()).toContain('电磁干扰');expect(link.source).toBe('DEVICE:'+network.links.find(l=>l.id==='LINK-B')!.deviceA);
+    expect(link.lineStyle.color).toBe('#ed982e');expect(link.description).toContain('诊断结果：降级');expect(link.label.formatter()).toContain('电磁干扰');expect(link.source).toBe('DEVICE:'+network.links.find(l=>l.id==='LINK-B')!.deviceA);
     (probe.props.select as (id:string)=>void)('LINK:LINK-B');await nextTick();
     expect(find(s.root,n=>n.tag==='drawer-probe')).toBeUndefined();await click(s.root,'查看详情');expect(find(s.root,n=>n.tag==='drawer-probe')).toBeDefined();expect(textOf(s.root)).toContain('LINK-B');expect(textOf(s.root)).not.toContain('配置已选对象');
     expect(textOf(s.root)).toContain('场景注入标识');expect(JSON.stringify(network)).toBe(before);

@@ -183,7 +183,7 @@
         <p class="muted">分级按各频点接收门限以上的场强：强 ≥20 dB，中 ≥10 dB，其余达标格为弱；沿用现有质量显示界限。热力色阶对应上方实际预测场强范围，单位 dBμV/m。</p>
         <details v-if="selected?.band==='HF' && localTerrain"><summary>短波局地地形与径向预算说明</summary>
           <p>地图仅显示真实DEM内、局地半径 {{ state.cache.value.parameters.radius_m/1000 }} km内的达标格面。地形损耗修正为局地近似，不能据此认定远域逐方向覆盖；DEM外不推算。</p>
-          <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.skip_distance_m === null ? '径向模型无可返回的单跳天波' : part.skip_distance_m === undefined ? '径向跳距未提供' : part.skip_distance_m === 0 ? '径向预算无跳距静区' : `径向预算跳距 ${(part.skip_distance_m/1000).toFixed(1)} km` }} · 原径向预算上限 {{ part.max_distance_m === undefined ? '未提供' : `${(part.max_distance_m/1000).toFixed(0)} km` }}（仅供解释，不作远域DEM格面绘制）</p>
+          <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.frequency_source === 'FROZEN_DEVICE' ? '冻结设备工作频点' : '规划链路频点' }} · {{ part.skip_distance_m === null ? '径向模型无可返回的单跳天波' : part.skip_distance_m === undefined ? '径向跳距未提供' : part.skip_distance_m === 0 ? '径向预算无跳距静区' : `径向预算跳距 ${(part.skip_distance_m/1000).toFixed(1)} km` }} · 原径向预算上限 {{ part.max_distance_m === undefined ? '未提供' : `${(part.max_distance_m/1000).toFixed(0)} km` }}（仅供解释，不作远域DEM格面绘制）</p>
         </details>
         <details v-else-if="selected?.band==='HF'"><summary>历史短波跳距、静区与径向预算距离</summary>
           <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.skip_distance_m === null ? '当前模型无可返回的单跳天波' : part.skip_distance_m === 0 ? '当前频点与时刻无跳距静区' : `跳距 ${((part.skip_distance_m??0)/1000).toFixed(1)} km` }} · 预测距离上限 {{ ((part.max_distance_m??0)/1000).toFixed(0) }} km</p>
@@ -369,7 +369,7 @@ onBeforeRouteLeave(async(to,from)=>{
   if(navigationDiscard===intent)intent.allowed=allowed;
   return allowed;
 });
-const beforeUnload=(event:BeforeUnloadEvent)=>{if(hasProtectedSelection()){event.preventDefault();event.returnValue='';}};
+const beforeUnload=(event:BeforeUnloadEvent)=>{if(!auth.sceneRedirecting&&hasProtectedSelection()){event.preventDefault();event.returnValue='';}};
 onMounted(()=>window.addEventListener('beforeunload',beforeUnload));
 onBeforeUnmount(()=>{
   // 其他守卫取消或导航失败不清原号；成功提交且真实卸载才完成本次延迟放弃。

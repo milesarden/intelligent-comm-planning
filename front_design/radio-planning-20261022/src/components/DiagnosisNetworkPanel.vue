@@ -41,6 +41,7 @@
         watermark-caption="TAIHANG REGION"
         :diagnosis-devices="network.inputSnapshot.devices"
         :diagnosis-faults="faults"
+        :diagnosis-link-states="diagnosisLinkStates"
         :diagnosis-regions="regions"
         :diagnosis-paths="paths"
         :highlight-station-ids="highlightedNodes"
@@ -58,7 +59,7 @@
     <div
       v-if="mode === 'topology'"
       class="topology-controls"
-      ><span>站点设备：</span
+      ><span v-for="(status, key) in DIAGNOSIS_LINK_STYLES" :key="key" :style="{ borderBottom: `2px solid ${status.color}` }">链路{{ status.label }}</span><span>站点设备：</span
       ><button
         v-for="node in stations"
         :key="node.id"
@@ -172,6 +173,7 @@ import ChartCanvas from './ChartCanvas.vue';
 import AppDrawer from './AppDrawer.vue';
 import { diagnosisLabel } from '../reports/diagnosis-report';
 import { diagnosisFaultTypes } from '../services/diagnosis-display';
+import { DIAGNOSIS_LINK_STYLES, type DiagnosisLinkState } from '../config/link-status';
 import { diagnosisTopology } from '../services/diagnosis-topology';
 import { useTerrainBasemap } from '../composables/useTerrainBasemap';
 const props = defineProps<{
@@ -258,13 +260,18 @@ const paths = computed(() =>
       )
     : [],
 );
-const affectedLinks = computed(() =>
-  props.impactReady
-    ? (props.result?.links ?? [])
-        .filter((l) => !l.level || levels.value.includes(l.level))
-        .map((l) => l.linkId)
-    : [],
-);
+const visibleLinkImpacts = computed(() => props.impactReady
+  ? (props.result?.links ?? []).filter(link => !link.level || levels.value.includes(link.level))
+  : []);
+const affectedLinks = computed(() => visibleLinkImpacts.value
+  .filter(link => link.state !== 'NORMAL').map(link => link.linkId));
+const diagnosisLinkStates = computed(() => {
+  const states: Partial<Record<string, DiagnosisLinkState>> = {};
+  for (const link of visibleLinkImpacts.value) {
+    if (link.state === 'INTERRUPTED' || link.state === 'DEGRADED') states[link.linkId] = link.state;
+  }
+  return states;
+});
 const highlightedNodes = computed(() => affectedNodes.value);
 const highlightedLinks = computed(() => [
   ...affectedLinks.value,
@@ -320,6 +327,7 @@ const graph = computed<EChartsCoreOption>(() =>
     expanded.value,
     focused.value ? { objectType: focused.value.type, objectId: focused.value.id } : null,
     viewport.value,
+    diagnosisLinkStates.value,
   ),
 );
 const detail = computed(() => {

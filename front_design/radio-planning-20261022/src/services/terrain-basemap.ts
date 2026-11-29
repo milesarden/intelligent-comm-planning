@@ -1,6 +1,7 @@
+import { readElevationPyramid, type ElevationPyramid } from './elevation-pyramid';
 import type { Bounds, ResourceTerrain } from '../types/resource-read';
 
-export interface TerrainBasemap { url: string; extent: Bounds; source: string; dispose(): void }
+export interface TerrainBasemap { url: string; extent: Bounds; source: string; pyramid?: ElevationPyramid; dispose(): void }
 
 const sha256 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const bounds = (value: unknown): value is Bounds => Array.isArray(value) && value.length === 4
@@ -30,6 +31,11 @@ export async function loadTerrainBasemap(
   if (row.source_sha256 !== expected.sourceSha256
     || !row.extent.every((part, index) => Math.abs(part - expected.bounds[index]) <= 1e-8))
     throw new Error('地形底图与后端当前 DEM 版本不一致，请重新生成地形资源。');
+  if (row.pyramid !== undefined) {
+    const url = `${prefix}maps/elevation/v1-${row.source_sha256.slice(0, 16)}`;
+    const pyramid = readElevationPyramid(row.pyramid, row.extent, url);
+    return { url, extent: row.extent, source: row.source, pyramid, dispose() {} };
+  }
   const image = await fetcher(`${prefix}maps/sr4-terrain.png?v=${row.image_sha256}`, { cache: 'no-store', signal });
   if (!image.ok) throw new Error('地形图片加载失败。');
   const bytes = await image.arrayBuffer();

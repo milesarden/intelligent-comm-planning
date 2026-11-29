@@ -6,6 +6,7 @@ import { all, clientTemplate, find, node, renderer, textOf } from './helpers/vue
 import { allPermissions, safeReturnPath } from '../src/config/permissions';
 
 const probes = vi.hoisted(() => ({ props: null as Record<string, unknown> | null, fit: vi.fn(), terrain: vi.fn(), dispose: vi.fn(), preview: vi.fn(), hover: undefined as ((ids: string[]) => void) | undefined }));
+vi.mock('primevue/select', () => ({ default: { render: () => null } }));
 vi.mock('../src/config/env', () => ({ env: { mode: 'mock', apiBaseUrl: '/api/v1', sampleData: true } }));
 vi.mock('../src/services/terrain-basemap', () => ({ loadTerrainBasemap: probes.terrain }));
 vi.mock('../src/components/MapCanvas.vue', () => ({ default: {

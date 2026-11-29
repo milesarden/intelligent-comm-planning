@@ -143,7 +143,7 @@
             type="range"
             min="0"
             max="1"
-            step="0.1"
+            step="0.05"
             :value="row.opacity"
             :aria-label="`${row.sample.deviceId} 覆盖透明度`"
             @input="

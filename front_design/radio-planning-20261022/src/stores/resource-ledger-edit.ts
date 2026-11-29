@@ -1,4 +1,5 @@
 // 统一生成 UUID，兼容局域网 HTTP 访问。
+import { notifyResourceCommit } from '../services/resource-revision-event';
 import { randomUuid } from '../services/random-uuid';
 import { computed, ref, toRaw, watch } from 'vue';
 import { defineStore } from 'pinia';
@@ -257,6 +258,7 @@ export const useResourceLedgerEditStore = defineStore('resource-ledger-edit', ()
         : { ...editing, initial: { ...editing.fields } };
       if (result.device) targetId = result.device.id;
       message.value = result.changed ? '设备已保存' : '没有需要保存的修改';
+      if (result.changed) notifyResourceCommit();
       return await acceptSaved(result);
     } catch (reason) {
       if (current(token, session)) report(reason);

@@ -1,8 +1,10 @@
 import { ApiError } from '../services/types';
-import { plainTerrainApiBase } from './terrain-scenes';
+import { isPlainTerrainPath, plainTerrainApiBase } from './terrain-scenes';
 
-const plainTerrain = import.meta.env.VITE_TERRAIN_SCENE === 'plain';
+const scene = import.meta.env.VITE_TERRAIN_SCENE;
 const unifiedTerrain = import.meta.env.VITE_UNIFIED_TERRAIN === '1';
+const plainTerrain = scene === 'plain' ||
+  (!scene && unifiedTerrain && typeof window !== 'undefined' && isPlainTerrainPath(window.location.pathname));
 
 // 配置错误应可见，不能静默降级为 Mock。
 export const env = {

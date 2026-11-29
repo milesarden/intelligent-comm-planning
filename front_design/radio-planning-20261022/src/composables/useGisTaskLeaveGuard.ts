@@ -33,7 +33,7 @@ export function useGisTaskLeaveGuard(options: GisLeaveOptions){
       configuration.clearForSession();editor.clearSession();gis.clearHistory();
     }
   });
-  function unload(e:BeforeUnloadEvent){if(hasPending()||options.fault.active()&&options.fault.busy()||(gis.busy||configuration.busy)){e.preventDefault();e.returnValue='';}}
+  function unload(e:BeforeUnloadEvent){if(!auth.sceneRedirecting&&(hasPending()||options.fault.active()&&options.fault.busy()||gis.busy||configuration.busy)){e.preventDefault();e.returnValue='';}}
   // 干扰轮询仅由显式工作区持有，通用GIS入口不额外启动第二个控制器。
   onMounted(()=>{gis.start();window.addEventListener('beforeunload',unload);});
   onBeforeRouteLeave(async(to)=>{if(auth.bypassLeave)return true;await auth.check();if(auth.blocked)return false;if(options.fault.active()&&options.fault.isReturnTarget(to))return true;leaving=await leave(true);return leaving;});

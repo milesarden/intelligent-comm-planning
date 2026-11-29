@@ -36,7 +36,7 @@
       </p>
       <div ref="menuTarget" />
     </section>
-    <div v-if="env.unifiedTerrain" class="terrain-switch-bar">
+    <div v-if="env.unifiedTerrain && !embedded" class="terrain-switch-bar">
       <TerrainSceneSwitcher />
     </div>
     <div

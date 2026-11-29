@@ -15,8 +15,8 @@
       :hover-preview="hoverContext"
       :show-coverage="model.showCoverage"
       :show-links="model.showLinks"
+      collapsible-legend
       :show-roads="false"
-      @hover-frozen-devices="model.previewDevices"
     />
     <div class="situation-topbar">
       <div class="situation-messages">
@@ -58,11 +58,27 @@
           <label><input v-model="model.showCoverage" type="checkbox" :disabled="!coverageDevices.length" />设备覆盖</label>
         </div>
         <label>设备覆盖
-          <select v-model="model.selectedDeviceId" class="input" :disabled="!coverageDevices.length" @change="model.showCoverage = !!model.selectedDeviceId">
-            <option value="">{{ coverageDevices.length ? '选择已计算设备' : '该帧暂无已保存地形覆盖' }}</option>
-            <option v-for="device in coverageDevices" :key="device.device_id" :value="device.device_id">{{ device.device_id }} · {{ device.band || '频段未提供' }}</option>
-          </select>
+          <Select
+            :model-value="model.selectedDeviceId" :options="coverageOptions" option-label="label" option-value="device_id"
+            filter filter-placeholder="搜索站点、设备编号或频段" empty-filter-message="无匹配的设备"
+            :disabled="!coverageOptions.length" placeholder="选择设备查看覆盖状态"
+            @update:model-value="model.selectCoverageDevice"
+          />
         </label>
+        <p v-if="frame.example && model.exampleCoverageBusy" class="source-note" role="status">正在读取内置覆盖…</p>
+        <p v-if="frame.example && model.exampleCoverageError" class="source-note" role="alert">{{ model.exampleCoverageError }}
+          <button type="button" class="btn small" @click="model.retryExampleCoverage">重试读取覆盖</button>
+        </p>
+        <p v-if="frame.coverage?.inherited_from_plan_id" class="source-note">覆盖已从同一冻结快照的候选作业承接。</p>
+        <p v-if="selectedCoverageReason" class="source-note" role="status">{{ selectedCoverageReason }}</p>
+        <p v-if="!coverageDevices.length && !model.exampleCoverageBusy" class="source-note" role="status">
+          {{ frame.example ? '当前内置示例暂无覆盖。可在主系统进入「网络规划」，为已保存方案计算设备覆盖。'
+            : '本方案暂无可查看的覆盖结果。在「网络规划」打开同一保存版本，点击「进入覆盖计算」，结果版本选「局地地形预测场强（V6）」，完成接收带宽选择后点击「计算冻结覆盖」。计算完成后返回此处点击「刷新当前转正态势」。' }}
+          <RouterLink v-if="!embeddedModule && !frame.example"
+            :to="{ path: '/planning', query: { taskId: frame.network.identity.task_id, planId: frame.network.identity.plan_id } }">
+            打开对应规划方案
+          </RouterLink>
+        </p>
         <label>覆盖表达
           <select v-model="model.coverageDisplay" class="input" :disabled="!coverageDevices.length">
             <option value="strength">强 / 中 / 弱</option><option value="field">预测场强热力</option><option value="boundary">覆盖边界</option>
@@ -106,6 +122,7 @@
 
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
+import Select from 'primevue/select';
 import MapCanvas from '../components/MapCanvas.vue';
 import PlainTerrainMap from '../components/PlainTerrainMap.vue';
 import SituationCoverageLegend from '../components/SituationCoverageLegend.vue';
@@ -125,7 +142,25 @@ const hoverContext = computed(() => ({ key: frame.value.key + ':' + (model.displ
   models: frame.value.example ? model.exampleModels : [] }));
 const lastCheckedTime = computed(() => model.lastCheckedAt ? new Date(model.lastCheckedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '');
 function changeAutoFollow(event: Event) { model.setAutoFollow((event.target as HTMLInputElement).checked); }
-const coverageDevices = computed(() => frame.value.coverage?.result?.devices.filter(device => device.status === 'COMPLETE') ?? []);
+const coverageResults = computed(() => frame.value.example
+  ? (model.exampleIndex?.devices ?? []).map(row => ({ device_id: row.id, node_id: '', band: '', status: row.status, reasons: row.reasons }))
+  : frame.value.coverage?.result?.devices ?? []);
+const coverageDevices = computed(() => coverageResults.value.filter(device => device.status === 'COMPLETE'));
+const coverageOptions = computed(() => {
+  const results = new Map(coverageResults.value.map(device => [device.device_id, device]));
+  const stations = new Map(frame.value.network.nodes.map(node => [node.id, node.name]));
+  const ids = new Set(frame.value.network.devices.map(device => device.id));
+  return [
+    ...frame.value.network.devices.map(device => ({ id: device.id, station: device.station_id, band: device.device_class })),
+    ...coverageResults.value.filter(row => !ids.has(row.device_id)).map(row => ({ id: row.device_id, station: row.node_id, band: row.band })),
+  ].map(device => {
+    const result = results.get(device.id);
+    const complete = result?.status === 'COMPLETE';
+    const reason = complete ? '' : result?.reasons.join('；') || '该设备暂无已保存的覆盖结果';
+    return { device_id: device.id, reason, label: `${device.id} · ${stations.get(device.station) ?? device.station} · ${device.band || '频段未提供'} · ${complete ? '已计算' : '暂无覆盖'}` };
+  });
+});
+const selectedCoverageReason = computed(() => coverageOptions.value.find(row => row.device_id === model.selectedDeviceId)?.reason);
 const stateLabels = { SAVED: '已保存', CONFIRMED: '已确认', REFERENCE: '未达标参考' };
 function loadCatalog(event: Event) {
   if ((event.target as HTMLDetailsElement).open && !model.catalog && !model.listing) void model.queryPlans();

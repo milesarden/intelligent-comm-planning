@@ -13,6 +13,7 @@ export const useAuthStore=defineStore('auth',()=>{
   const identity=ref<AuthIdentity|null>(null),checked=ref(false),error=ref(''),busy=ref(0),generation=ref(0);
   const currentPath=ref(''),bypassLeave=ref(false),transition=ref(false),pendingLogs=ref(0),logWarning=ref(''),notice=ref('');
   const errorCode=ref(''),sessionReplaced=ref(false);
+  const sceneRedirecting = ref(false);
   const can=(p:Permission)=>!!identity.value&&!error.value&&identity.value.permissions.includes(p);
   const logicalPath=computed(()=>modulePath(currentPath.value).split('?')[0]);
   const pageDenied=computed(()=>!!identity.value&&!!routePermissions[logicalPath.value]&&!can(routePermissions[logicalPath.value]));
@@ -95,13 +96,13 @@ export const useAuthStore=defineStore('auth',()=>{
     const key=Symbol();leavers.set(key,{leave,dirty});return()=>{leavers.delete(key);};
   }
   async function prepareSceneSwitch() {
-    if (busy.value || transition.value || blocked.value) return false;
+    if (busy.value || transition.value || sceneRedirecting.value || blocked.value) return false;
     const owner = generation.value;
     // 先处理各模块自己的保存、放弃和取消，切换地形无需结束当前会话。
     for (const entry of leavers.values()) {
       if (!(await entry.leave()) || owner !== generation.value || blocked.value) return false;
     }
-    return !busy.value && !transition.value;
+    return !busy.value && !transition.value && !blocked.value && owner === generation.value;
   }
   const hasUnsaved=()=>[...leavers.values()].some(x=>x.dirty());
   function registerCleaner(fn:()=>void){cleaners.add(fn);return()=>{cleaners.delete(fn);};}
@@ -123,5 +124,5 @@ export const useAuthStore=defineStore('auth',()=>{
     bypassLeave.value=true;generation.value++;cleaners.forEach(fn=>fn());return true;
   }
   async function retryLogs(){if(await check())operationLogger.retry();}
-  return {identity,checked,error,errorCode,sessionReplaced,notice,busy,generation,currentPath,bypassLeave,transition,pendingLogs,logWarning,can,pageDenied,blocked,accept,check,firstPath,login,switchIntegrationIdentity,leaveSession,registerLeave,prepareSceneSwitch,hasUnsaved,registerCleaner,discardRestricted,retryLogs};
+  return {identity,checked,error,errorCode,sessionReplaced,notice,busy,generation,currentPath,bypassLeave,transition,pendingLogs,logWarning,can,pageDenied,blocked,accept,check,firstPath,login,switchIntegrationIdentity,leaveSession,registerLeave,prepareSceneSwitch,sceneRedirecting,hasUnsaved,registerCleaner,discardRestricted,retryLogs};
 });

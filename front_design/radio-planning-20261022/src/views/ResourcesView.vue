@@ -137,6 +137,7 @@
             :enabled="statusEnabled"
             :allow-import="auth.can('resources.device.status.import')"
             :resource-revision="workspace.read.workspace?.revision"
+            :template-device="selected ?? filtered[0]"
             :total="workspace.counts.value.devices"
             :query-busy="selectionDisabled"
             :selected-ids="selectedIds"
