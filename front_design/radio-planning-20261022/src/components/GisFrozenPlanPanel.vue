@@ -152,7 +152,7 @@
                 <option v-for="device in coverageDevices" :key="device.device_id" :value="device.device_id">{{ device.device_id }} · {{ device.band }}</option>
               </select></label>
               <label>覆盖表达<select v-model="frozenDisplay">
-                <option value="field">预测场强热力</option><option value="strength">强 / 中 / 弱</option><option value="boundary">覆盖边界</option>
+                <option value="field">场强分级（dBm）</option><option value="boundary">覆盖边界</option>
               </select></label>
             </template>
             <select v-else v-model="coverageDisplay" class="input" aria-label="覆盖显示方式" :disabled="!model.surface?.coverage">
@@ -447,7 +447,7 @@ small {
   scrollbar-gutter: stable;
 }
 .coverage-controls { display: grid; gap: 8px; }
-.coverage-controls label { display: flex; align-items: center; gap: 6px; }
+.coverage-controls label { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 dl {
   display: grid;
   gap: 5px;

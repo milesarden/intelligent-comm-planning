@@ -1,4 +1,4 @@
-import { receivedPowerScale } from '../maps/frozen-coverage-palette';
+import { coveragePowerBands } from '../maps/frozen-coverage-palette';
 import { showsTerrainDiffraction } from '../maps/frozen-coverage-raster';
 import { isLocalTerrainCell } from './frozen-coverage-decode';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
@@ -32,6 +32,7 @@ export function frozenCoverageLegend(overlay: FrozenCoverageOverlay | null) {
   return { deviceId: device.device_id, display: overlay.display ?? 'strength', local, cells, hasDiffraction, hasSight,
     range: Number.isFinite(min) ? `${min.toFixed(1)}–${max.toFixed(1)}` : null,
     powerRange: Number.isFinite(powerMin) ? `${powerMin.toFixed(1)}–${powerMax.toFixed(1)}` : null,
-    powerScale: receivedPowerScale(powerMin, powerMax),
+    powerBands: coveragePowerBands,
+    hf: device.band === 'HF',
     resolutionM: provenance.parameters.cell_m };
 }

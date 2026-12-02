@@ -1,18 +1,18 @@
 <template>
   <section v-if="legend" class="situation-coverage-legend" aria-label="当前设备覆盖图例">
-    <strong>设备 {{ legend.deviceId }} · 预测覆盖</strong>
+    <strong>设备 {{ legend.deviceId }} · {{ legend.display === 'field' && legend.powerRange ? '覆盖场强（dBm）' : '预测覆盖' }}</strong>
     <p v-if="!legend.cells">当前设备没有可显示的达标覆盖格面。</p>
     <template v-else-if="legend.display === 'field'">
       <template v-if="legend.powerRange">
         <p>预测接收功率 {{ legend.powerRange }} dBm</p>
         <div class="power-scale">
-          <span v-for="band in legend.powerScale.bands" :key="band.label" class="coverage-palette-item">
+          <span v-for="band in legend.powerBands" :key="band.label" class="coverage-palette-item">
             <i :style="{ background: coverageColorCss(band.color) }" />{{ band.label }} {{ band.range }} dBm
           </span>
         </div>
-        <p>{{ legend.powerScale.local ? '按当前设备的实际范围展开色标，颜色仅用于本设备内比较。' : '固定 dBm 色标，各等级之间连续过渡。' }}</p>
+        <p>按预测接收功率固定分级着色。透明处可能未达门限或未计算。</p>
       </template>
-      <p v-else>此结果缺少逐格接收功率，无法显示 dBm 热力图。</p>
+      <p v-else>此结果缺少逐格接收功率，无法显示 dBm 场强分级。</p>
     </template>
     <template v-else-if="legend.display === 'strength'">
       <p class="strength-scale">
@@ -24,8 +24,10 @@
     </template>
     <p v-else>轮廓表示已计算达标格面的边界，保留盲区及未达标区域。</p>
     <p v-if="legend.display !== 'boundary' && legend.hasDiffraction" class="terrain-legend">
-      <span v-if="legend.hasSight">常规着色 · 视距覆盖</span><span class="coverage-palette-item"><i :style="{ background: coverageShadowSwatch }" />淡色 · 地形遮挡后仍可达</span>
+      <span v-if="legend.hasSight">含视距格面</span><span>含地形遮挡后仍可达的格面</span>
     </p>
+    <p>未计入同频干扰，存在同频干扰时实际覆盖可能缩小。</p>
+    <p v-if="legend.hf">短波结果采用典型电离层参数，大气噪声未计入，地波模型待核验。</p>
     <p v-if="deviceFrequencySources">{{ deviceFrequencySources }}</p>
     <p v-if="legend.local">格面分辨率 {{ legend.resolutionM }} m · 算法预测，非实测</p>
     <p v-else>历史预测结果，非实测</p>
@@ -35,7 +37,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
-import { coverageColorCss, coverageShadowSwatch, coverageStrength } from '../maps/frozen-coverage-palette';
+import { coverageColorCss, coverageStrength } from '../maps/frozen-coverage-palette';
 import { frozenCoverageLegend } from '../services/frozen-coverage-legend';
 const props = defineProps<{ overlay: FrozenCoverageOverlay | null }>();
 const legend = computed(() => frozenCoverageLegend(props.overlay));
@@ -52,6 +54,6 @@ const deviceFrequencySources = computed(() => {
 p { margin: 4px 0 0; }
 .field-scale, .strength-scale { display: flex; gap: 9px; align-items: center; }.strength-scale { flex-wrap: wrap; }
 .field-scale { margin-top: 5px; }.field-scale i { flex: 1; height: 10px; border-radius: 2px; }
-.power-scale{display:grid;grid-template-columns:repeat(2,auto);gap:2px 8px}
+.power-scale{display:grid;grid-template-columns:1fr;gap:2px 8px}
 .terrain-legend{display:flex;flex-wrap:wrap;gap:4px 12px}
 </style>

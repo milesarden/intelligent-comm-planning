@@ -1,7 +1,7 @@
 <template>
   <div
     class="map-wrap"
-    :class="{ compact, picking, 'readonly-situation': readonlySituation, 'coverage-dark-terrain': darkTerrain && coverageAnalysis }"
+    :class="{ compact, picking, 'readonly-situation': readonlySituation, 'coverage-gray-terrain': grayTerrain && coverageVisible }"
   >
     <!-- 地图本体可直接获得键盘焦点，沿用 OpenLayers 的平移和缩放，不自动抢焦点。 -->
     <div
@@ -25,14 +25,16 @@
       "
     />
     <canvas v-if="gisSurface && radioWaves && !picking" ref="radioWaveCanvas" class="gis-radio-waves" aria-hidden="true" />
-    <details v-if="coverageAnalysis" class="coverage-analysis-controls">
+    <details v-if="coverageVisible" class="coverage-analysis-controls">
       <summary class="btn small">覆盖分析显示</summary>
       <div class="coverage-analysis-panel">
         <SituationCoverageLegend :overlay="frozenCoverage ?? null" />
-        <label><input  :checked="darkTerrain" @change="darkTerrain = ($event.target as HTMLInputElement).checked" type="checkbox" />深色地形</label>
+        <label><input  :checked="grayTerrain" @change="grayTerrain = ($event.target as HTMLInputElement).checked" type="checkbox" />灰度地形</label>
         <label><input  :checked="analysisLinksVisible" @change="analysisLinksVisible = ($event.target as HTMLInputElement).checked" type="checkbox" />显示规划链路</label>
-        <span>覆盖透明度 {{ Math.round(coverageAlpha * 100) }}%</span>
-        <AppRangeSlider v-model="coverageAlpha" label="覆盖透明度" />
+        <template v-if="coverageAnalysis">
+          <span>覆盖透明度 {{ Math.round(coverageAlpha * 100) }}%</span>
+          <AppRangeSlider v-model="coverageAlpha" label="覆盖透明度" />
+        </template>
         <span>规划链路透明度 {{ Math.round(analysisLinksAlpha * 100) }}%</span>
         <AppRangeSlider v-model="analysisLinksAlpha" label="规划链路透明度" :disabled="!analysisLinksVisible" />
       </div>
@@ -411,6 +413,7 @@
         ><b :style="{ background: item.color }" />诊断影响区域 · {{ item.label }}</span
       >
     </div>
+    <SituationCoverageLegend v-if="coverageAnalysis && (!collapsibleLegend || legendOpen)" class="map-coverage-power-legend" :overlay="frozenCoverage ?? null" />
     <button
       v-if="collapsibleLegend && (fullScene || readonlySituation || frozenNetwork || (apiLinkLegend && topologyShown))"
       type="button"
@@ -1120,20 +1123,24 @@ let lastViewportKey = '';
 let resizeFrame: number | undefined;
 let lastSize = '';
 const coverageAnalysis = computed(() => !!props.frozenCoverage && (!props.frozenNetwork || props.showCoverage) && !fullScene.value);
-const darkTerrain = ref(false);
-const coverageAlpha = ref(1), analysisLinksVisible = ref(true), analysisLinksAlpha = ref(0.55);
+const coverageVisible = computed(() => coverageAnalysis.value ||
+  !!props.planningOverlay?.coverage && props.showCoverage ||
+  !!props.mockCoverage && props.showCoverage ||
+  props.deviceCoverages.length > 0 && (props.gisResultLayers?.coverage.visible ?? true));
+const grayTerrain = ref(true);
+const coverageAlpha = ref(1), analysisLinksVisible = ref(true), analysisLinksAlpha = ref(0.4);
 const cursorPower = ref<number | null>(null);
 let analysisLinks: VectorLayer[] = [];
 function applyCoverageDisplay() {
   frozenCoverageRender?.layer.setOpacity(coverageAlpha.value);
   for (const layer of analysisLinks) {
-    const alpha = coverageAnalysis.value ? analysisLinksAlpha.value : (props.topologyOpacity ?? 1);
+    const alpha = coverageVisible.value ? analysisLinksAlpha.value : (props.topologyOpacity ?? 1);
     layer.setOpacity(alpha);
-    layer.setVisible((!coverageAnalysis.value || analysisLinksVisible.value) && props.showLinks && alpha > 0);
+    layer.setVisible((!coverageVisible.value || analysisLinksVisible.value) && props.showLinks && alpha > 0);
   }
 }
 function appendAnalysisNetwork(layers: import('ol/layer/Base').default[], network: VectorLayer, kind: string) {
-  if (coverageAnalysis.value || (kind === 'frozen-plan-link' && props.topologyOpacity !== undefined)) {
+  if (coverageVisible.value || (kind === 'frozen-plan-link' && props.topologyOpacity !== undefined)) {
     const source = network.getSource();
     const links = source?.getFeatures().filter(feature => feature.get('kind') === kind) ?? [];
     if (source && links.length) {
@@ -1145,7 +1152,7 @@ function appendAnalysisNetwork(layers: import('ol/layer/Base').default[], networ
   }
   layers.push(network);
 }
-watch([coverageAlpha, analysisLinksVisible, analysisLinksAlpha, () => props.showLinks], applyCoverageDisplay);
+watch([coverageAlpha, analysisLinksVisible, analysisLinksAlpha, coverageVisible, () => props.showLinks], applyCoverageDisplay);
 watch(() => props.frozenCoverage, () => { cursorPower.value = null; });
 let renderedCoverage: ReturnType<typeof coverageLayers> | null = null;
 let frozenCoverageRender:{value:FrozenCoverageOverlay;snapshot:string;planId?:string;layer:ReturnType<typeof frozenCoverageLayer>;deviceLayer:ReturnType<typeof frozenCoverageDeviceLayer>}|null=null;
@@ -1853,7 +1860,7 @@ onMounted(() => {
     if (event.dragging || (event.originalEvent && 'buttons' in event.originalEvent && (event.originalEvent.buttons & 1) !== 0)) return;
     cursorPosition = unprojectCoordinate(event.coordinate);
     scheduleCursorSample();
-    if (coverageAnalysis.value && props.frozenCoverage?.display === 'field') {
+    if (coverageAnalysis.value && props.frozenCoverage?.display !== 'boundary') {
       const samples = frozenCoverageRender?.layer.getSource()?.getFeaturesAtCoordinate(event.coordinate) ?? [];
       const values = samples.map(feature => feature.get('rx_power_dbm')).filter(Number.isFinite);
       cursorPower.value = values.length ? Math.max(...values) : null;
@@ -2593,7 +2600,8 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.coverage-dark-terrain :deep(.coverage-terrain-layer) { filter: brightness(.65) saturate(.65); }
+.coverage-gray-terrain :deep(.coverage-terrain-layer) { filter: grayscale(1) brightness(.78) contrast(1.05); }
+.map-coverage-power-legend { max-height: min(220px, 32vh); overflow: auto; pointer-events: auto; }
 .coverage-analysis-controls { position:absolute; z-index:9; left:12px; top:52px; max-width:calc(100% - 80px); }
 .coverage-analysis-panel { display:grid; gap:6px; padding:8px; max-height: min(440px, 55vh); overflow:auto; color:#e4edf8; background:#152b3bf5; border-radius:6px; }
 .coverage-point-power { position:absolute; z-index:7; bottom:32px; left:12px; pointer-events:none; background:#152b3bf5; color:#fff; padding:4px 8px; border-radius:4px; }

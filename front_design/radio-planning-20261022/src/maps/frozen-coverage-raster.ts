@@ -1,7 +1,7 @@
 import { fromLonLat } from 'ol/proj';
 import type Layer from 'ol/layer/Layer';
 import type { FrameState } from 'ol/Map';
-import { attenuateCoverageColor, coverageBoundary, receivedPowerColor, receivedPowerScale, coverageOpacity, coverageShadowOpacity, coverageStrength } from './frozen-coverage-palette';
+import { coverageBoundary, receivedPowerColor, coverageOpacity, coverageStrength } from './frozen-coverage-palette';
 import type { FrozenCoverageDisplay, FrozenCoverageFeature } from '../types/frozen-coverage';
 
 export const COVERAGE_RASTER_LIMITS = {
@@ -18,6 +18,8 @@ interface Cell {
   field: number;
   power: number | undefined;
   grade: number;
+  gx?: number;
+  gy?: number;
   diffracted: boolean;
 }
 export interface CoverageRaster {
@@ -25,7 +27,6 @@ export interface CoverageRaster {
   height: number;
   extent: Extent;
   pixels: Uint8ClampedArray;
-  blurPixels: number;
   pixelMeters: number;
   sourceCells: number;
 }
@@ -75,40 +76,41 @@ function cell(feature: FrozenCoverageFeature): Cell | null {
   const sw = fromLonLat([xs[0], ys[0]]),
     ne = fromLonLat([xs[1], ys[1]]);
   return { extent: [sw[0], sw[1], ne[0], ne[1]], field: p.field_strength_dbuvm, power: p.rx_power_dbm, grade,
-    diffracted: showsTerrainDiffraction(p) };
+    gx: p.gx, gy: p.gy, diffracted: showsTerrainDiffraction(p) };
 }
 
 export function showsTerrainDiffraction(properties: FrozenCoverageFeature['properties']) {
   return properties.surface_kind === 'TERRAIN_CELL' && properties.los === false && properties.propagation_mode !== 'SKYWAVE';
 }
 
-// Interpolate the scalar dBm values inside the original mask. Each pass stops
-// at mask and terrain-shadow boundaries, including one-cell holes.
-function interpolatePower(samples: Float32Array, mask: Uint8ClampedArray, width: number, height: number) {
-  const horizontal = samples.slice();
-  const result = samples.slice();
-  for (const [input, output, stride] of [[samples, horizontal, 1], [horizontal, result, width]] as const) {
-    for (let i = 0; i < input.length; i++) {
-      const state = mask[i * 4 + 3];
-      if (!state) continue;
-      const position = stride === 1 ? i % width : Math.floor(i / width);
-      const end = stride === 1 ? width : height;
-      let sum = input[i] * 4, weight = 4;
-      for (const direction of [-1, 1]) {
-        for (let distance = 1; distance <= 3; distance++) {
-          const step = direction * distance, neighbor = i + step * stride;
-          if (position + step < 0 || position + step >= end || mask[neighbor * 4 + 3] !== state) break;
-          sum += input[neighbor] * (4 - distance);
-          weight += 4 - distance;
-        }
-      }
-      output[i] = sum / weight;
-    }
-  }
-  return result;
+// 按格心插值，仅使用同一遮挡状态的相邻达标格。缺格和盲区仍由原始格面限定。
+function adjacentCells(row: Cell, grid: ReadonlyMap<string, Cell>) {
+  return [-1, 1].flatMap(dy => [-1, 1].map(dx => {
+    const find = (x: number, y: number) => {
+      const sample = grid.get(`${row.gx! + x}:${row.gy! + y}`);
+      return sample?.diffracted === row.diffracted ? sample : undefined;
+    };
+    const eastWest = find(dx, 0), northSouth = find(0, dy);
+    return {
+      eastWest: eastWest?.power,
+      northSouth: northSouth?.power,
+      diagonal: eastWest && northSouth ? find(dx, dy)?.power : undefined,
+      distanceX: eastWest ? Math.abs((eastWest.extent[0] + eastWest.extent[2] - row.extent[0] - row.extent[2]) / 2) : 0,
+      distanceY: northSouth ? Math.abs((northSouth.extent[1] + northSouth.extent[3] - row.extent[1] - row.extent[3]) / 2) : 0,
+    };
+  }));
 }
 
-function maskAlpha(pixels: Uint8ClampedArray, index: number) { return pixels[index * 4 + 3]; }
+function interpolateCell(row: Cell, neighbors: ReturnType<typeof adjacentCells>, dx: number, dy: number) {
+  const sample = neighbors[(dy > 0 ? 2 : 0) + (dx > 0 ? 1 : 0)];
+  const power = row.power!;
+  const x = sample.distanceX ? Math.min(1, Math.abs(dx) / sample.distanceX) : 0;
+  const y = sample.distanceY ? Math.min(1, Math.abs(dy) / sample.distanceY) : 0;
+  return power * (1 - x) * (1 - y)
+    + (sample.eastWest ?? power) * x * (1 - y)
+    + (sample.northSouth ?? power) * (1 - x) * y
+    + (sample.diagonal ?? power) * x * y;
+}
 
 // 仅生成显示颜色与透明度；不插补、修改或返回任何新的场强/门限/覆盖判定。
 export function buildCoverageRaster(
@@ -134,14 +136,13 @@ export function buildCoverageRaster(
     south = Infinity,
     east = -Infinity,
     north = -Infinity,
-    smallest = Infinity, powerMin = Infinity, powerMax = -Infinity;
+    smallest = Infinity;
   for (const feature of features) {
     const row = cell(feature);
     if (!row) return null;
     if (mode === 'field' && !Number.isFinite(row.power)) continue;
     const [w, s, e, n] = row.extent;
     cells.push(row);
-    if (Number.isFinite(row.power)) { powerMin = Math.min(powerMin, row.power!); powerMax = Math.max(powerMax, row.power!); }
     west = Math.min(west, w);
     south = Math.min(south, s);
     east = Math.max(east, e);
@@ -175,7 +176,6 @@ export function buildCoverageRaster(
   )
     return null;
   const source = new Uint8ClampedArray(width * height * 4),
-    powers = mode === 'field' ? new Float32Array(width * height) : null,
     dx = (east - west) / width,
     dy = (north - south) / height;
   // 重叠只取已有较强等级/较高场强的颜色，避免多频半透明重复填色造成发亮。
@@ -183,9 +183,17 @@ export function buildCoverageRaster(
     (mode === 'field' ? a.power! - b.power! : a.grade - b.grade || a.field - b.field)
       || Number(b.diffracted) - Number(a.diffracted),
   );
+  const grid = new Map<string, Cell>();
+  if (mode === 'field') {
+    for (const row of cells) {
+      if (Number.isInteger(row.gx) && Number.isInteger(row.gy)) grid.set(`${row.gx}:${row.gy}`, row);
+    }
+  }
   for (const row of cells) {
-    const [w, s, e, n] = row.extent,
-      color = row.diffracted ? attenuateCoverageColor(palettes[row.grade]) : palettes[row.grade];
+    const [w, s, e, n] = row.extent;
+    const centerX = (w + e) / 2, centerY = (s + n) / 2;
+    const neighbors = mode === 'field' && grid.get(`${row.gx}:${row.gy}`) === row
+      ? adjacentCells(row, grid) : null;
     const x0 = Math.max(0, Math.ceil((w - west) / dx - 0.5)),
       x1 = Math.min(width, Math.ceil((e - west) / dx - 0.5)),
       y0 = Math.max(0, Math.ceil((north - n) / dy - 0.5)),
@@ -193,36 +201,17 @@ export function buildCoverageRaster(
     for (let y = y0; y < y1; y++)
       for (let x = x0; x < x1; x++) {
         const i = (y * width + x) * 4;
-        if (powers) powers[i / 4] = row.power!;
+        const color = mode === 'field' ? receivedPowerColor(neighbors
+          ? interpolateCell(row, neighbors, west + (x + 0.5) * dx - centerX, north - (y + 0.5) * dy - centerY)
+          : row.power!) : palettes[row.grade];
         source[i] = color[0];
         source[i + 1] = color[1];
         source[i + 2] = color[2];
-        source[i + 3] = row.diffracted ? coverageShadowOpacity : coverageOpacity;
+        source[i + 3] = coverageOpacity;
       }
   }
   const pixels = mode === 'boundary' ? new Uint8ClampedArray(source.length)
     : source;
-  if (powers) {
-    const interpolated = interpolatePower(powers, source, width, height);
-    const scale = receivedPowerScale(powerMin, powerMax);
-    const palette = Array.from({ length: 501 }, (_, index) => receivedPowerColor(
-      scale.minimum + (scale.maximum - scale.minimum) * index / 500, scale));
-    const factor = 500 / (scale.maximum - scale.minimum);
-    for (let i = 0; i < interpolated.length; i++) {
-      const offset = i * 4;
-      if (!source[offset + 3]) continue;
-      const rgb = palette[Math.max(0, Math.min(500, Math.round((interpolated[i] - scale.minimum) * factor)))];
-      const x = i % width;
-      if (x === 0 || x === width - 1 || i < width || i >= interpolated.length - width ||
-          !maskAlpha(source, i - 1) || !maskAlpha(source, i + 1) ||
-          !maskAlpha(source, i - width) || !maskAlpha(source, i + width)) {
-        source[offset + 3] = Math.round(source[offset + 3] * 0.75);
-      }
-      source[offset] = rgb[0];
-      source[offset + 1] = rgb[1];
-      source[offset + 2] = rgb[2];
-    }
-  }
   if (mode === 'boundary') {
     const filled = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && source[(y * width + x) * 4 + 3];
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -236,7 +225,6 @@ export function buildCoverageRaster(
     height,
     extent: [west, south, east, north],
     pixels,
-    blurPixels: mode === 'field' ? 3 : 0,
     pixelMeters,
     sourceCells: features.length,
   };
@@ -263,6 +251,8 @@ export function cachedCoverageRaster(
         feature.properties.strength_class,
         feature.properties.field_strength_dbuvm,
         feature.properties.rx_power_dbm,
+        feature.properties.gx,
+        feature.properties.gy,
         showsTerrainDiffraction(feature.properties),
       ]),
     );
@@ -358,7 +348,7 @@ export function attachCoverageRaster(
     context.clearRect(0, 0, size.width, size.height);
     context.save();
     context.globalAlpha = layer.getOpacity();
-    context.imageSmoothingEnabled = false;
+    context.imageSmoothingEnabled = true;
     const [a, b, c, d, e, f] = frame.coordinateToPixelTransform,
       [west, south, east, north] = raster.extent,
       sx = (east - west) / raster.width,

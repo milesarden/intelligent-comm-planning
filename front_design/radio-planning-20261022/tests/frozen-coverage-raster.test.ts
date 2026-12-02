@@ -8,6 +8,7 @@ import {
   COVERAGE_RASTER_LIMITS,
   type CoverageRaster,
 } from '../src/maps/frozen-coverage-raster';
+import { receivedPowerColor } from '../src/maps/frozen-coverage-palette';
 import { frozenCoverageLayer } from '../src/maps/frozen-coverage-layers';
 import { coverageV5Case } from './helpers/frozen-coverage';
 import type { FrozenCoverageFeature, FrozenCoverageOverlay } from '../src/types/frozen-coverage';
@@ -51,6 +52,7 @@ function tile(
       surface_kind: 'TERRAIN_CELL',
       strength_class: grade,
       field_strength_dbuvm: field,
+      gx: x, gy: y,
       rx_power_dbm: field - 115,
     },
   };
@@ -87,23 +89,33 @@ describe('V6覆盖格面展示平滑', () => {
     }
     expect(JSON.stringify(features)).toBe(before);
   });
-  it('遮挡格保留原始等级，以半透明冷色呈现且不向无覆盖区外溢', () => {
+  it('相同接收功率在遮挡和视距格使用同色同透明度', () => {
     const sight = tile(0, 0, 'STRONG', 50), shadow = tile(1, 0, 'STRONG', 50);
     sight.properties.los = true;
     shadow.properties.los = false;
     const rows = [sight, shadow], before = JSON.stringify(rows);
     const raster = buildCoverageRaster(rows, 'strength', dem)!;
     expect(raster.sourceCells).toBe(2);
-    expect(raster.blurPixels).toBe(0);
-    expect(rgbaAt(raster, 114.005, 37.505)).toEqual([205, 141, 255, 154]);
+    expect(rgbaAt(raster, 114.005, 37.505)).toEqual([215, 38, 38, 179]);
     const shadowPixel = rgbaAt(raster, 114.015, 37.505);
-    expect(shadowPixel).toEqual([123, 94, 183, 78]);
+    expect(shadowPixel).toEqual([215, 38, 38, 179]);
     const heat = buildCoverageRaster(rows, 'field', dem)!;
-    expect(heat.blurPixels).toBe(3);
-    expect(alphaAt(heat, 114.015, 37.505)).toBe(78);
+    expect(alphaAt(heat, 114.015, 37.505)).toBe(179);
     expect(alphaAt(raster, 114.021, 37.505)).toBe(0);
     expect(alphaAt(heat, 114.021, 37.505)).toBe(0);
     expect(JSON.stringify(rows)).toBe(before);
+  });
+  it('用固定门限及相邻格心插值，缺格保留为空', () => {
+    expect([-70, -80, -90, -100, -100.1].map(receivedPowerColor)).toEqual([
+      [215, 38, 38], [247, 128, 40], [250, 212, 50], [72, 178, 86], [45, 120, 215],
+    ]);
+    const west = tile(0, 0), east = tile(1, 0), isolated = tile(3, 0);
+    west.properties.rx_power_dbm = -105;
+    east.properties.rx_power_dbm = -65;
+    const raster = buildCoverageRaster([west, east, isolated], 'field', dem)!;
+    expect(rgbaAt(raster, 114.005, 37.505)).toEqual([45, 120, 215, 179]);
+    expect(rgbaAt(raster, 114.009, 37.505)).toEqual([250, 212, 50, 179]);
+    expect(alphaAt(raster, 114.025, 37.505)).toBe(0);
   });
   it('保留不规则外形、缺少区域及大内孔，不用凸包连接离散格', () => {
     const rows: FrozenCoverageFeature[] = [];
@@ -125,7 +137,7 @@ describe('V6覆盖格面展示平滑', () => {
       twice = buildCoverageRaster([...rows, ...rows], 'field', dem)!;
     expect(twice.pixels).toEqual(one.pixels);
     expect(rgbaAt(one, 114.005, 37.505)).not.toEqual(rgbaAt(one, 114.015, 37.505));
-    expect(Math.max(...[...one.pixels].filter((_, i) => i % 4 === 3))).toBe(154);
+    expect(Math.max(...[...one.pixels].filter((_, i) => i % 4 === 3))).toBe(179);
   });
   it('仅用真实接收功率着色，沿遮挡边界不与相邻格混色', () => {
     const strong = tile(0, 0, 'STRONG', 99), weak = tile(1, 0, 'WEAK', 99), missing = tile(2, 0, 'STRONG', 99);
@@ -135,8 +147,8 @@ describe('V6覆盖格面展示平滑', () => {
     strong.properties.los = false;
     const rows = [strong, weak, missing], before = JSON.stringify(rows);
     const heat = buildCoverageRaster(rows, 'field', dem)!;
-    expect(rgbaAt(heat, 114.008, 37.505)).toEqual([235, 49, 69, 78]);
-    expect(rgbaAt(heat, 114.012, 37.505)).toEqual([37, 81, 232, 154]);
+    expect(rgbaAt(heat, 114.008, 37.505)).toEqual([215, 38, 38, 179]);
+    expect(rgbaAt(heat, 114.012, 37.505)).toEqual([45, 120, 215, 179]);
     expect(alphaAt(heat, 114.025, 37.505)).toBe(0);
     expect(buildCoverageRaster([missing], 'field', dem)).toBeNull();
     expect(JSON.stringify(rows)).toBe(before);
@@ -315,7 +327,6 @@ describe('覆盖图层接口与生命周期', () => {
         height: 10,
         extent: [10, 20, 30, 40],
         pixels: new Uint8ClampedArray(400),
-        blurPixels: 1,
         pixelMeters: 2,
         sourceCells: 1,
       };

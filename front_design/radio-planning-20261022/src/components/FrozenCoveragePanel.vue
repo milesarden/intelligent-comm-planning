@@ -168,7 +168,7 @@
           />覆盖图层</label
         >
         <label v-if="fieldSurface">覆盖显示<select v-model="state.display.value" aria-label="预测覆盖显示方式">
-          <option value="strength">强 / 中 / 弱分级</option><option value="field">预测场强热力图</option><option value="boundary">覆盖边界</option>
+          <option value="field">场强分级（dBm）</option><option value="boundary">覆盖边界</option>
         </select></label>
       </div>
       <template v-if="fieldSurface">

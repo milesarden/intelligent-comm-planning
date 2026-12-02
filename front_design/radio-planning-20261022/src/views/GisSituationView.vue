@@ -87,7 +87,7 @@
         </p></details>
         <label>覆盖表达
           <select v-model="model.coverageDisplay" class="input" :disabled="!coverageDevices.length">
-            <option value="strength">强 / 中 / 弱</option><option value="field">预测场强热力</option><option value="boundary">覆盖边界</option>
+            <option value="field">场强分级（dBm）</option><option value="boundary">覆盖边界</option>
           </select>
         </label>
         <details class="plan-picker" @toggle="loadCatalog" @mouseenter="revealCatalog" @focusin="revealCatalog">
@@ -214,6 +214,7 @@ onMounted(async () => {
 }
 .terrain-scene-control {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   padding: 6px 9px;
@@ -232,6 +233,25 @@ onMounted(async () => {
   color: inherit;
   font: inherit;
   color-scheme: dark;
+}
+.embedded-map-settings .terrain-scene-control {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: #24354b;
+}
+.embedded-map-settings .terrain-scene-control select {
+  background: #fff;
+  border-color: #cbd5e1;
+  color: #24354b;
+  color-scheme: light;
+}
+.auto-follow input, .layer-options label input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
 }
 .situation-topbar {
   position: absolute;
@@ -284,8 +304,8 @@ h2 { margin: 0; color: #e2eff8; font-size: 14px; }
 .source-note { margin: 0; font-size: var(--font-secondary); line-height: 1.8; }
 .layer-options { display: flex; flex-wrap: wrap; gap: 13px; }
 label { display: grid; gap: 6px; min-width: 0; color: #bed4e3; }
-.layer-options label { display: flex; align-items: center; gap: 6px; }
-.auto-follow { display: flex; align-items: flex-start; gap: 7px; line-height: 1.7; }
+.layer-options label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.auto-follow { display: flex; flex-direction: row; align-items: flex-start; gap: 7px; line-height: 1.7; }
 .input { min-width: 0; width: 100%; }
 .plan-picker summary { cursor: pointer; color: #92cce9; padding: 8px 0; }
 .plan-option { width: 100%; display: grid; text-align: left; gap: 5px; background: #142d40; border: 1px solid #2d4c62; border-radius: 5px; padding: 9px; color: #c9e0ee; margin: 6px 0; cursor: pointer; }

@@ -1,4 +1,4 @@
-import { attenuateCoverageColor, coverageBoundary, coverageFieldColor, receivedPowerColor, receivedPowerScale, coverageOpacity, coverageShadowOpacity, coverageStrength } from './frozen-coverage-palette';
+import { coverageBoundary, receivedPowerColor, coverageOpacity, coverageStrength } from './frozen-coverage-palette';
 import GeoJSON from 'ol/format/GeoJSON';
 import VectorSource from 'ol/source/Vector';
 import VectorLayer from 'ol/layer/Vector';
@@ -72,26 +72,15 @@ export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:str
       &&isLocalTerrainCell(feature,device,provenance.parameters,provenance.dem_bbox))))??[];
   const drawable=modern&&overlay.display==='boundary'?coverageOutline(features):features;
   const source=new VectorSource({features:new GeoJSON().readFeatures({type:'FeatureCollection',features:drawable},{dataProjection:'EPSG:4326',featureProjection:'EPSG:3857'})});
-  let minPower = Infinity, maxPower = -Infinity;
-  for (const feature of features) {
-    const power = feature.properties.rx_power_dbm;
-    if (typeof power === 'number' && Number.isFinite(power)) {
-      minPower = Math.min(minPower, power);
-      maxPower = Math.max(maxPower, power);
-    }
-  }
-  const scale = receivedPowerScale(minPower, maxPower);
   const styles=new Map<string,Style>();
   const layer=new VectorLayer({source,zIndex:25,style:feature=>{
     if(modern){
-      const mode=overlay.display??'strength',grade=String(feature.get('strength_class'));
+      const mode=overlay.display??'field',grade=String(feature.get('strength_class'));
       const power = feature.get('rx_power_dbm');
       if (mode === 'field' && !Number.isFinite(power)) return undefined;
-      const shadow=feature.get('surface_kind')==='TERRAIN_CELL' && feature.get('los')===false && feature.get('propagation_mode')!=='SKYWAVE';
-      const signalColor = mode === 'field' ? receivedPowerColor(power, scale)
+      const color = mode === 'field' ? receivedPowerColor(power)
         : coverageStrength[grade as keyof typeof coverageStrength] ?? coverageStrength.WEAK;
-      const color = shadow && mode !== 'field' ? attenuateCoverageColor(signalColor) : signalColor;
-      const alpha = (shadow ? coverageShadowOpacity : coverageOpacity) / 255;
+      const alpha = coverageOpacity / 255;
       const key = `${mode}:${color}:${alpha}`;
       let style = styles.get(key);
       if (!style) {
@@ -107,14 +96,14 @@ export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:str
     }
     const margin=feature.get('margin_db'),bucket=typeof margin==='number'?Math.max(0,Math.min(3,Math.floor(margin/10))):-1;
     const key=String(bucket);let style=styles.get(key);
-    if(!style){const color=coverageFieldColor(Math.max(0,bucket)/3);
+    if(!style){const color=bucket>=2 ? coverageStrength.STRONG : bucket===1 ? coverageStrength.MEDIUM : coverageStrength.WEAK;
       style=new Style({image:new Circle({radius:3,fill:new Fill({color:[...color,1]}),stroke:new Stroke({color:'#102538',width:0.5})}),fill:new Fill({color:[...color,0.3]}),stroke:new Stroke({color:[...color,0.9],width:1})});styles.set(key,style);
     }return style;
   }});
   // 仅同版、已筛选的 V6 真实矩形格面栅格化；旧几何及无画布环境沿原路径。
   if(local&&device&&features.length){
     const key=JSON.stringify([overlay.anchor,overlay.bandwidthSelection??null,device.device_id]);
-    const raster=cachedCoverageRaster(key,features,overlay.display??'strength',provenance.dem_bbox);
+    const raster=cachedCoverageRaster(key,features,overlay.display??'field',provenance.dem_bbox);
     if(raster)attachCoverageRaster(layer,raster);
   }
   layer.set('frozenCoverageSnapshot',snapshotId);return layer;

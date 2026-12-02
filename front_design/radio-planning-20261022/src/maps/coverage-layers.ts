@@ -30,9 +30,9 @@ export function coverageLayers(coverage: PlanningCoverage, imageUrl: string, zoo
     if (!independent && !visible.contour) return undefined;
     const entry = typeof value === 'number' ? coverage.rasterPng?.colormap.filter(c => c.value_dbuvm <= value).at(-1) : undefined;
     // 明确等级且没有匹配色表时才采用统一语义色；原填充透明度与未分级颜色保持。
-    const fallback: Record<string, string> = { STRONG: '#2e7d3266', MEDIUM: '#9ccc6555', WEAK: '#fdd83544', blind: '#a75e8055', uncalculated: '#79839644', coverage: '#55bb9955' };
+    const fallback: Record<string, string> = { STRONG: '#d7262673', MEDIUM: '#fad4326b', WEAK: '#2d78d766', blind: '#0f172a59', uncalculated: '#79839644', coverage: '#55bb9955' };
     const fill = entry ? `rgba(${entry.rgba[0]},${entry.rgba[1]},${entry.rgba[2]},${entry.rgba[3] / 255})` : fallback[level] ?? '#70a6ce55';
-    return new Style({ fill: !independent && visible.outlineOnly ? undefined : new Fill({ color: fill }), stroke: new Stroke({ color: '#8cb8cd', width: 1 }) });
+    return new Style({ fill: !independent && visible.outlineOnly ? undefined : new Fill({ color: fill }), stroke: new Stroke({ color: level === 'blind' ? '#94a3b8' : '#8cb8cd', width: 1 }) });
   } });
   const raster = coverage.rasterPng && imageUrl ? new ImageLayer({ source: new ImageStatic({ url: imageUrl, projection: coverage.rasterPng.crs, imageExtent: coverage.rasterPng.bbox }), visible: visible.raster, opacity }) : null;
   return { vector, raster,

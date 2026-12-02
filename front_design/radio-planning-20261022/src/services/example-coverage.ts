@@ -22,7 +22,7 @@ export function createExampleCoverageSource(plain: boolean, fetcher: typeof fetc
   const root = `${base}maps/example-coverage/${plain ? 'plain' : 'hills'}`;
   return {
     async index(network: GisNetwork, signal: AbortSignal): Promise<ExampleCoverageIndex> {
-      const response = await fetcher(`${root}/index.json`, { signal });
+      const response = await fetcher(`${root}/index.json`, { signal, cache: 'no-store' });
       if (!response.ok) throw new Error('内置覆盖目录加载失败。');
       const data: ExampleCoverageIndex = await response.json();
       const { identity } = network;
@@ -46,13 +46,18 @@ export function createExampleCoverageSource(plain: boolean, fetcher: typeof fetc
       return data;
     },
     async device(index: ExampleCoverageIndex, entry: ExampleCoverageEntry, signal: AbortSignal): Promise<FrozenCoverageCache> {
-      const response = await fetcher(`${root}/${encodeURIComponent(entry.id)}.json?v=${entry.sha256}`, { signal });
-      if (!response.ok) throw new Error('设备覆盖文件加载失败。');
-      const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > 24 * 1024 * 1024) throw new Error('覆盖文件超出大小限制。');
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
-      const hash = Array.from(new Uint8Array(digest), part => part.toString(16).padStart(2, '0')).join('');
-      if (hash !== entry.sha256) throw new Error('设备覆盖文件校验失败。');
+      const url = `${root}/${encodeURIComponent(entry.id)}.json?v=${entry.sha256}`;
+      async function read(cache?: RequestCache) {
+        const response = await fetcher(url, { signal, cache });
+        if (!response.ok) throw new Error('设备覆盖文件加载失败。');
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength > 24 * 1024 * 1024) throw new Error('覆盖文件超出大小限制。');
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const hash = Array.from(new Uint8Array(digest), part => part.toString(16).padStart(2, '0')).join('');
+        return hash === entry.sha256 ? bytes : null;
+      }
+      const bytes = await read() ?? await read('reload');
+      if (!bytes) throw new Error('设备覆盖文件校验失败。');
       const raw: FrozenCoverageCache = JSON.parse(new TextDecoder().decode(bytes));
       const a = index.anchor;
       const bandwidthSelection = raw?.bandwidth_selection_id && raw?.bandwidth_selection_hash

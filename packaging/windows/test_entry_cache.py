@@ -1,6 +1,7 @@
 """启动入口版本查询与HTML缓存策略；不启动后台、不读取现用实例。"""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -100,3 +101,36 @@ def test_html_head_is_not_cached_and_script_api_policies_are_preserved(static_ap
     assert "no-store" not in script.headers.get("cache-control", "")
     assert client.get("/main.js", headers={"If-None-Match": script.headers["etag"]}).status_code == 304
     assert "cache-control" not in client.get("/api/test").headers
+
+def test_same_length_static_replacement_never_validates_with_old_etag(static_app):
+    client, directory = static_app
+    payload = directory / "index.json"
+    payload.write_bytes(b'{"hash":"old"}')
+    os.utime(payload, (1, 1))
+    first = client.get("/index.json")
+    assert first.headers["cache-control"] == "no-cache"
+    assert client.get("/index.json", headers={"If-None-Match": first.headers["etag"]}).status_code == 304
+
+    replacement = directory / "replacement"
+    replacement.write_bytes(b'{"hash":"new"}')
+    os.utime(replacement, (1, 1))
+    replacement.replace(payload)
+    updated = client.get("/index.json", headers={
+        "If-None-Match": first.headers["etag"],
+        "If-Modified-Since": first.headers["last-modified"],
+    })
+    assert updated.status_code == 200
+    assert updated.json() == {"hash": "new"}
+    assert updated.headers["etag"] != first.headers["etag"]
+
+
+def test_only_top_level_document_clears_http_cache_once_per_version(tmp_path):
+    (tmp_path / "index.html").write_text("<main>test</main>", encoding="utf-8")
+    app = FastAPI()
+    app.mount("/", DeliveryStaticFiles(directory=str(tmp_path), html=True, cache_epoch="local-r9"))
+    with TestClient(app) as client:
+        assert "clear-site-data" not in client.get("/", headers={"Sec-Fetch-Dest": "iframe"}).headers
+        assert "clear-site-data" not in client.head("/", headers={"Sec-Fetch-Dest": "document"}).headers
+        response = client.get("/", headers={"Sec-Fetch-Dest": "document"})
+        assert response.headers["clear-site-data"] == '"cache"'
+        assert "clear-site-data" not in client.get("/", headers={"Sec-Fetch-Dest": "document"}).headers

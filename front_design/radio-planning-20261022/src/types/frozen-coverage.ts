@@ -33,7 +33,7 @@ export interface FrozenCoverageAnchor {
 export interface FrozenCoverageFeature {
   type:'Feature';geometry:{type:'Point';coordinates:[number,number]}|{type:'Polygon';coordinates:[number,number][][]}|null;
   properties:{device_id:string;node_id:string;freq_khz:number;is_coverage:boolean;margin_db?:number;note?:string;inner_m?:number;outer_m?:number;
-    field_strength_dbuvm?:number;required_field_dbuvm?:number;rx_power_dbm?:number;path_loss_db?:number;
+    gx?:number;gy?:number;field_strength_dbuvm?:number;required_field_dbuvm?:number;rx_power_dbm?:number;path_loss_db?:number;
     strength_class?:'STRONG'|'MEDIUM'|'WEAK';surface_kind?:string;los?:boolean;terrain_loss_db?:number;propagation_mode?:string};
 }
 export interface FrozenCoverageDevice {

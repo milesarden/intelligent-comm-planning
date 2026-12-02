@@ -7,30 +7,16 @@ from pathlib import Path
 import sys
 
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 if __package__:
+    from .delivery_static import DeliveryStaticFiles
     from .plain_scene_api import API_PREFIX, PREFIX, PlainSceneApi
 else:
+    from delivery_static import DeliveryStaticFiles
     from plain_scene_api import API_PREFIX, PREFIX, PlainSceneApi
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIST = ROOT / "front_design" / "radio-planning-20261022" / "dist"
-
-
-class DeliveryStaticFiles(StaticFiles):
-    """HTML每次读取当前入口；带内容指纹的脚本仍使用原静态缓存规则。"""
-    def is_not_modified(self, response_headers, request_headers):
-        if response_headers.get("content-type", "").split(";", 1)[0].strip().lower() == "text/html":
-            return False
-        return super().is_not_modified(response_headers, request_headers)
-
-    async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
-        if response.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "text/html":
-            response.headers.update({"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-                                     "Pragma": "no-cache", "Expires": "0"})
-        return response
 
 
 def terrain_file_response(file):
