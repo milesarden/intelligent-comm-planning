@@ -51,8 +51,14 @@ export const useTaskInputStore = defineStore('task-input', () => {
   const readable = computed(() => auth.can('planning.view') && (context.value !== 'gis' || auth.can('situation.view')));
   const editable = computed(() => readable.value && auth.can('planning.execute') && !busy.value && !running.value && !pendingSave.value && !referencesRefreshing.value);
   const resourceStale = computed(() => !!draft.value && !!resources.workspace && resourceRevision.value !== resources.workspace.revision);
-  const changed = computed(() => !!draft.value && (JSON.stringify(draft.value) !== baseline.value || !!saved.value && resourceRevision.value !== saved.value.resourceRevision));
-  const dirty = computed(() => changed.value || !!importFiles.value.length || Object.values(auxiliary.value).some(Boolean));
+  const draftEdited = computed(() => !!draft.value && JSON.stringify(draft.value) !== baseline.value);
+  const changed = computed(() => draftEdited.value || !!saved.value && resourceRevision.value !== saved.value.resourceRevision);
+  const planAuxiliary = ['planSave', 'planningAdjustment'];
+  const keepPlanAuxiliary = () => Object.fromEntries(Object.entries(auxiliary.value).filter(([key]) => planAuxiliary.includes(key)));
+  const taskAuxiliaryDirty = computed(() => Object.entries(auxiliary.value).some(
+    ([key, value]) => value && !planAuxiliary.includes(key),
+  ));
+  const dirty = computed(() => draftEdited.value || !!importFiles.value.length || Object.values(auxiliary.value).some(Boolean));
   const options = (signal?: AbortSignal): TaskApiOptions => ({ context: context.value, signal });
   function stop() { generation++; controllers.forEach(c => c.abort()); controllers.clear(); loading.value = false; referencesRefreshing.value = false; importBusy.value = false; answer('cancel'); }
   async function read<T>(key: string, action: (signal: AbortSignal) => Promise<T>, externalSignal?: AbortSignal): Promise<T | undefined> {
@@ -137,7 +143,7 @@ export const useTaskInputStore = defineStore('task-input', () => {
     libraryQuery.value.pageNum = page;
     const value = await read('library', signal => previewService.queryTaskSummaries({ ...libraryQuery.value, ...options(signal) })); if (value) library.value = value;
   }
-  function accept(task: ApiTask) { validationInput.value=null;validationExtras.value=[];saved.value = copy(task); taskId.value = task.taskId; resourceRevision.value = task.resourceRevision; draft.value = copy(task.input); baseline.value = JSON.stringify(draft.value); issues.value = []; clearImport(); auxiliary.value = {}; }
+  function accept(task: ApiTask, preservePlanAuxiliary = false) { validationInput.value=null;validationExtras.value=[];saved.value = copy(task); taskId.value = task.taskId; resourceRevision.value = task.resourceRevision; draft.value = copy(task.input); baseline.value = JSON.stringify(draft.value); issues.value = []; clearImport(); auxiliary.value = preservePlanAuxiliary ? keepPlanAuxiliary() : {}; }
   async function open(id: string, protect = true) {
     if (busy.value || running.value || pendingSave.value || referencesRefreshing.value) {error.value='当前操作尚未结束，请完成后再打开任务';return false;}
     if(protect && !(await allowLeave())) return false;
@@ -145,10 +151,10 @@ export const useTaskInputStore = defineStore('task-input', () => {
     if (!value) return false; accept(value); if(context.value==='planning')notice.value=`已打开任务“${value.input.name}”及服务端保存版本。`; await refreshReferences(false); return true;
   }
   async function newTask() {
-    if (!editable.value || !catalog.value || !(await allowLeave())) return;
+    if (!editable.value || !catalog.value || !(await allowLeave(true, planAuxiliary, true))) return;
     const preset=await read('preset',signal=>previewService.getPlanningPreset({...options(signal),presetId:catalog.value!.presets[0].id}));
     if(!preset)return;
-    initialInput.value=copy(preset.defaults);saved.value = null; taskId.value = randomUuid(); draft.value = copy(preset.defaults); baseline.value = ''; resourceRevision.value = resources.workspace?.revision ?? ''; issues.value = []; notice.value = context.value==='planning'?`已载入“${preset.label}”的默认任务，尚未保存。`:''; await refreshReferences();
+    initialInput.value=copy(preset.defaults);saved.value = null; taskId.value = randomUuid(); draft.value = copy(preset.defaults); baseline.value = JSON.stringify(draft.value); resourceRevision.value = resources.workspace?.revision ?? ''; issues.value = []; clearImport(); auxiliary.value = keepPlanAuxiliary(); notice.value = context.value==='planning'?`已载入“${preset.label}”的默认任务，尚未保存。`:''; await refreshReferences();
   }
   // 整套预设明确替换草稿，普通参数预设仍只更新对应约束。
   async function loadPreset(id: string) {
@@ -190,7 +196,7 @@ export const useTaskInputStore = defineStore('task-input', () => {
   // 先核对整套输入和同版引用；任何失败均不撤销原草稿或改变已保存任务身份。
   async function startFromPreset(id: string, signal?: AbortSignal) {
     if (!quickStartReady(id) || signal?.aborted) return false;
-    const allowing = allowLeave(true), ownedDecision = decision.value;
+    const allowing = allowLeave(true, planAuxiliary, true), ownedDecision = decision.value;
     const abortDecision = () => { if (ownedDecision && decision.value === ownedDecision) answer('cancel'); };
     signal?.addEventListener('abort', abortDecision, { once: true });
     let allowed: boolean;
@@ -211,7 +217,7 @@ export const useTaskInputStore = defineStore('task-input', () => {
       nodes.value = frame.selectedNodes.filter(row => frame.input.stationIds.includes(row.id));
       losNodes.value = frame.selectedNodes.filter(row => frame.input.deploymentConstraints?.losRequiredNodeIds?.includes(row.id));
       devices.value = frame.selectedDevices; issues.value = []; validationInput.value = null; validationExtras.value = [];
-      clearImport(); auxiliary.value = {};
+      clearImport(); auxiliary.value = keepPlanAuxiliary();
       error.value = '';
       notice.value = `已载入“${frame.label}”构造例程，作为新任务草稿；请保存任务后提交规划。`;
       return true;
@@ -291,7 +297,7 @@ export const useTaskInputStore = defineStore('task-input', () => {
     if (context.value === 'planning' && editable.value && draft.value && !importFiles.value.length) {
       validationInput.value=copy(draft.value);validationTaskId.value=taskId.value;validationExtras.value=[];
     }
-    if (!editable.value || !draft.value || importFiles.value.length || Object.values(auxiliary.value).some(Boolean)) { error.value = '请先完成或放弃当前抽屉输入，再保存任务'; return false; }
+    if (!editable.value || !draft.value || importFiles.value.length || taskAuxiliaryDirty.value) { error.value = '请先完成或放弃当前抽屉输入，再保存任务'; return false; }
     if (resourceStale.value) { error.value = '任务引用的资源版本已过期，请点击“刷新资源”后保存；当前任务草稿已保留。'; return false; }
     // 输入框清空表示未设置；保留所有非空原值交给既有校验，重试也沿用规范化请求。
     if(draft.value.startTime==='')draft.value.startTime=null;
@@ -308,7 +314,7 @@ export const useTaskInputStore = defineStore('task-input', () => {
       // 回执认证本次输入版本；后续读取失败不改写已成功的保存结果。
       accept({...value,input:request.input,activeJobId:null}); notice.value = '任务输入已保存；规划需单独提交。';
       const detail=await read('task',signal=>previewService.getTaskInput({...options(signal),taskId:value.taskId}));
-      if(detail&&detail.revision===value.revision)accept(detail);
+      if(detail&&detail.revision===value.revision)accept(detail, true);
       else if(session===auth.generation&&token===generation)notice.value+='详情刷新失败，可稍后重新打开。';
       return session===auth.generation&&token===generation;
     } catch (e) {
@@ -346,14 +352,22 @@ export const useTaskInputStore = defineStore('task-input', () => {
     if (saved.value) accept(saved.value);
     else { draft.value = initialInput.value ? copy(initialInput.value) : null; baseline.value = JSON.stringify(draft.value); clearImport(); auxiliary.value = {}; }
   }
-  async function allowLeave(deferDiscard = false, ignoredAuxiliary: string[] = []): Promise<boolean> {
+  async function allowLeave(deferDiscard = false, ignoredAuxiliary: string[] = [], creating = false): Promise<boolean> {
     if (busy.value || pendingSave.value) { error.value = '请先等待写入完成或核实回执'; return false; }
     // 调整输入已由独立保护处理，整页离开时不为同一输入重复弹窗。
     const auxiliaryDirty = Object.entries(auxiliary.value).some(([key, value]) => value && !ignoredAuxiliary.includes(key));
-    if (!changed.value && !importFiles.value.length && !auxiliaryDirty) return true;
+    if (!draftEdited.value && !importFiles.value.length && !auxiliaryDirty) return true;
     const unapplied = importFiles.value.length || auxiliaryDirty;
     const session = auth.generation, token = generation;
-    const choice = await ask({ title: '处理未保存任务输入', message: unapplied ? '尚有未应用的导入或抽屉输入，请继续完成，或明确放弃这些输入。' : '任务草稿尚未保存。保存成功后再离开，或明确放弃本次修改。', saveLabel: !unapplied && editable.value ? '保存任务后离开' : undefined, discardLabel: '放弃本次输入' });
+    const name = draft.value?.name.trim() || '未命名任务';
+    const choice = await ask({
+      title: creating ? '新建任务前处理当前输入' : '处理未保存任务输入',
+      message: unapplied ? `“${name}”还有未应用的导入或抽屉输入，请先完成输入，或放弃未保存内容。`
+        : `“${name}”有未保存修改。放弃操作只会清除未保存的草稿修改，任务库中的已保存版本仍可打开。`,
+      saveLabel: !unapplied && editable.value ? (creating ? '保存当前任务并新建' : '保存当前任务后离开') : undefined,
+      discardLabel: creating ? '放弃未保存修改并新建' : '放弃未保存修改并离开',
+      cancelLabel: '继续编辑当前任务',
+    });
     if (session !== auth.generation || token !== generation || !readable.value) return false;
     if (choice === 'save') return save();
     if (choice === 'discard') { if (!deferDiscard) discardDraft(); return true; }

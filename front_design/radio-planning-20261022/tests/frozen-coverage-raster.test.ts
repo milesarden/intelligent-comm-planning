@@ -51,6 +51,7 @@ function tile(
       surface_kind: 'TERRAIN_CELL',
       strength_class: grade,
       field_strength_dbuvm: field,
+      rx_power_dbm: field - 115,
     },
   };
 }
@@ -86,19 +87,22 @@ describe('V6覆盖格面展示平滑', () => {
     }
     expect(JSON.stringify(features)).toBe(before);
   });
-  it('一次合成后产生柔和边缘/色带，不改变原格面、数值或等级', () => {
-    const rows = [tile(0, 0, 'WEAK', 20), tile(1, 0, 'MEDIUM', 35), tile(2, 0, 'STRONG', 50)],
-      before = JSON.stringify(rows),
-      raster = buildCoverageRaster(rows, 'strength', dem)!;
-    expect(raster.sourceCells).toBe(3);
-    expect(raster.blurPixels).toBeGreaterThan(0);
-    expect(raster.blurPixels * raster.pixelMeters).toBeLessThan(1114 * 0.5);
-    expect(rgbaAt(raster, 114.005, 37.505)[3]).toBe(148);
-    expect(rgbaAt(raster, 114.025, 37.505)[1]).toBeGreaterThan(rgbaAt(raster, 114.025, 37.505)[0]);
-    expect([...raster.pixels].filter((_, i) => i % 4 === 3).some((a) => a > 0 && a < 148)).toBe(
-      true,
-    );
-    expect(rgbaAt(raster, 114.01, 37.505).slice(0, 3)).not.toEqual([224, 147, 74]);
+  it('遮挡格保留原始等级，以半透明冷色呈现且不向无覆盖区外溢', () => {
+    const sight = tile(0, 0, 'STRONG', 50), shadow = tile(1, 0, 'STRONG', 50);
+    sight.properties.los = true;
+    shadow.properties.los = false;
+    const rows = [sight, shadow], before = JSON.stringify(rows);
+    const raster = buildCoverageRaster(rows, 'strength', dem)!;
+    expect(raster.sourceCells).toBe(2);
+    expect(raster.blurPixels).toBe(0);
+    expect(rgbaAt(raster, 114.005, 37.505)).toEqual([205, 141, 255, 154]);
+    const shadowPixel = rgbaAt(raster, 114.015, 37.505);
+    expect(shadowPixel).toEqual([123, 94, 183, 78]);
+    const heat = buildCoverageRaster(rows, 'field', dem)!;
+    expect(heat.blurPixels).toBe(3);
+    expect(alphaAt(heat, 114.015, 37.505)).toBe(78);
+    expect(alphaAt(raster, 114.021, 37.505)).toBe(0);
+    expect(alphaAt(heat, 114.021, 37.505)).toBe(0);
     expect(JSON.stringify(rows)).toBe(before);
   });
   it('保留不规则外形、缺少区域及大内孔，不用凸包连接离散格', () => {
@@ -121,7 +125,21 @@ describe('V6覆盖格面展示平滑', () => {
       twice = buildCoverageRaster([...rows, ...rows], 'field', dem)!;
     expect(twice.pixels).toEqual(one.pixels);
     expect(rgbaAt(one, 114.005, 37.505)).not.toEqual(rgbaAt(one, 114.015, 37.505));
-    expect(Math.max(...[...one.pixels].filter((_, i) => i % 4 === 3))).toBe(148);
+    expect(Math.max(...[...one.pixels].filter((_, i) => i % 4 === 3))).toBe(154);
+  });
+  it('仅用真实接收功率着色，沿遮挡边界不与相邻格混色', () => {
+    const strong = tile(0, 0, 'STRONG', 99), weak = tile(1, 0, 'WEAK', 99), missing = tile(2, 0, 'STRONG', 99);
+    strong.properties.rx_power_dbm = -65;
+    weak.properties.rx_power_dbm = -115;
+    missing.properties.rx_power_dbm = undefined;
+    strong.properties.los = false;
+    const rows = [strong, weak, missing], before = JSON.stringify(rows);
+    const heat = buildCoverageRaster(rows, 'field', dem)!;
+    expect(rgbaAt(heat, 114.008, 37.505)).toEqual([235, 49, 69, 78]);
+    expect(rgbaAt(heat, 114.012, 37.505)).toEqual([37, 81, 232, 154]);
+    expect(alphaAt(heat, 114.025, 37.505)).toBe(0);
+    expect(buildCoverageRaster([missing], 'field', dem)).toBeNull();
+    expect(JSON.stringify(rows)).toBe(before);
   });
   it('边界模式只绘制柔化外缘和孔边，内部不填色', () => {
     const rows = [];

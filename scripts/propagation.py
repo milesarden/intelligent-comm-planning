@@ -31,10 +31,12 @@ from prop import p1812, p368, p533, p372
 
 C = 299792458.0
 
-# 地形剖面采样：间距 500 m，点数限制在 [16, 96]
+# 规划链路沿用既有地形剖面。局地覆盖显式选择更细的剖面。
 PROFILE_SPACING_M = 500.0
 PROFILE_MIN_PTS = 16
 PROFILE_MAX_PTS = 96
+COVERAGE_PROFILE_SPACING_M = 100.0
+COVERAGE_PROFILE_MAX_PTS = 512
 
 
 def fspl_db(freq_khz, dist_m):
@@ -63,20 +65,23 @@ def landcover_loss_db(lc, freq_khz):
     return p1812.clutter_loss(2.0, freq_khz / 1e6, lc)
 
 
-def _profile(terrain, a, b):
+def _profile(terrain, a, b, *, coverage_profile=False):
     """取两点间地形剖面，返回 ([(距离m, 高程m), ...], 总距离m)。"""
     d = haversine_m(a[0], a[1], b[0], b[1])
-    n = int(d / PROFILE_SPACING_M)
-    n = max(PROFILE_MIN_PTS, min(PROFILE_MAX_PTS, n))
+    if coverage_profile:
+        n = min(COVERAGE_PROFILE_MAX_PTS, math.ceil(d / COVERAGE_PROFILE_SPACING_M))
+    else:
+        n = min(PROFILE_MAX_PTS, int(d / PROFILE_SPACING_M))
+    n = max(PROFILE_MIN_PTS, n)
     return terrain.profile(a[0], a[1], b[0], b[1], n), d
 
 
-def vuhf_path_loss(terrain, a, b, freq_khz, ha, hb):
+def vuhf_path_loss(terrain, a, b, freq_khz, ha, hb, *, coverage_profile=False):
     """超短波路径损耗 —— ITU-R P.1812（中值、陆地）。
 
     返回 (损耗dB, 是否通视, 最小余隙m, 距离m)，与占位实现同签名。
     """
-    prof, d = _profile(terrain, a, b)
+    prof, d = _profile(terrain, a, b, coverage_profile=coverage_profile)
     if d < 1.0:
         return 0.0, True, 999.0, d
     lb, det = p1812.basic_loss(prof, ha, hb, freq_khz / 1e6,

@@ -81,6 +81,24 @@ describe('覆盖带宽编辑器真实模板（服务未接线）', () => {
       { deviceId: 'D1', before: null, bandwidthKhz: 2.4 }, { deviceId: 'D2', before: null, bandwidthKhz: 2.4 },
     ] }); expect(JSON.stringify(f.props.rows)).toBe(before); expect(f.dirty).toHaveBeenLastCalledWith(true);
   });
+  it('提交禁用提示随带宽变更和预览状态更新', async () => {
+    const f = await fixture([row('D1', { frozenKhz: 0.5 })]);
+    const button = () => all(f.root, item => item.tag === 'button' && textOf(item).trim() === '确认并提交选择')[0]!;
+    const reason = () => {
+      const id = button().parent!.props['aria-describedby'];
+      return id ? textOf(all(f.root, item => item.props.id === id && item.props.role === 'tooltip')[0]!) : '';
+    };
+    expect(button().props.disabled).toBe(true);
+    expect(reason()).toContain('没有带宽变更');
+    await choose(f.root, 'D1', '0.5');
+    expect(reason()).toContain('与已冻结值不同');
+    await choose(f.root, 'D1', '2.4');
+    expect(reason()).toContain('请先点击「预览选择」');
+    await click(f.root, '预览选择');
+    expect(button().props.disabled).toBe(false);
+    expect(reason()).toBe('');
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
   it('没有显式批量选值不能应用，非法值也不部分应用', async () => {
     const f = await fixture(); await model(f.root, '筛选带宽型号', 'M1'); await click(f.root, '勾选该型号（2）');
     await click(f.root, '应用到勾选项（2）'); expect(textOf(f.root)).toContain('请选择设备对应的合法带宽');

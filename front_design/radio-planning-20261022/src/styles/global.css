@@ -359,8 +359,9 @@ hr {
   font-size: 12px;
 }
 .search input {
+  --search-padding-left: 33px;
   width: 100%;
-  padding-left: 33px;
+  padding-left: var(--search-padding-left);
 }
 .stats-grid {
   display: grid;
@@ -593,3 +594,20 @@ hr {
     flex-wrap: wrap;
   }
 }
+
+input[type='range'] {
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  accent-color: var(--focus, #497dda);
+}
+input[type='range']:disabled { cursor: default; }
+input[type='range']::-webkit-slider-thumb { cursor: grab; }
+input[type='range']:active::-webkit-slider-thumb { cursor: grabbing; }
+
+.coverage-palette-item { display: inline-flex; align-items: center; gap: 5px; }
+.coverage-palette-item > i { width: 14px; height: 10px; border-radius: 2px; flex: 0 0 auto; }

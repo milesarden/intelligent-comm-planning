@@ -20,7 +20,7 @@ export function createHttpClient(baseUrl: string, fetcher: typeof fetch = fetch)
     const attachment = /^attachment(?:;|$)/i.test(response.headers.get('Content-Disposition')?.trim() ?? '');
     // 只有 PNG 或白名单附件进入文件分支；错误包络始终保留业务失败语义。
     if (responseType === 'blob' && response.ok && (mime === 'image/png' || attachment && fileMimes.has(mime ?? ''))) {
-      const invalidFile = () => new ApiError('下载文件为空、格式错误或超过 20 MiB', mime === 'image/png' ? 'INVALID_COVERAGE_IMAGE' : 'INVALID_DOWNLOAD_FILE');
+      const invalidFile = () => new ApiError('下载文件为空、格式错误或超过 20 MB', mime === 'image/png' ? 'INVALID_COVERAGE_IMAGE' : 'INVALID_DOWNLOAD_FILE');
       if (Number(response.headers.get('Content-Length')) > maxFileSize) throw invalidFile();
       const blob = await response.blob();
       if (!blob.size || blob.size > maxFileSize) throw invalidFile();

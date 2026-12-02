@@ -24,13 +24,13 @@
       v-if="controller.error"
       class="error"
       role="alert"
-      >{{ controller.error }}</p
+      >{{ uiVisibleText(controller.error) }}</p
     >
     <p
       v-if="controller.referenceNotice"
       class="muted"
       role="status"
-      >{{ controller.referenceNotice }}</p
+      >{{ uiVisibleText(controller.referenceNotice) }}</p
     >
     <label class="task-select">
       已保存任务
@@ -47,13 +47,13 @@
             !controller.library.some((row) => row.taskId === controller.taskId)
           "
           :value="controller.taskId!"
-          >{{ controller.selected.name }} · {{ controller.taskId }}</option
+          >{{ controller.selected.name }}</option
         >
         <option
           v-for="row in controller.library"
           :key="row.taskId"
           :value="row.taskId"
-          >{{ row.name }} · {{ row.taskId }}</option
+          >{{ row.name }} · {{ row.updatedAt }}</option
         >
       </select>
     </label>
@@ -84,7 +84,7 @@
       <p
         v-if="controller.selected.resourceRevision"
         class="muted"
-        >任务引用资源版本：{{ controller.selected.resourceRevision }}</p
+        >已关联任务资源</p
       >
       <button
         class="btn small"
@@ -146,6 +146,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import GisTaskPlanVersions from './GisTaskPlanVersions.vue';

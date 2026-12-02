@@ -1,9 +1,11 @@
 """已发布现象目录与诊断冻结映射；不修改引擎单例或源词典。"""
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 from copy import deepcopy
+from functools import lru_cache
 
 from sqlalchemy import select
 
@@ -29,6 +31,40 @@ def catalog_from_snapshots(snapshot, baseline, original, knowledge_version):
             symptoms[sid] = row["name"]
             entity_ids[sid] = eid
     return symptoms, entity_ids
+
+
+@lru_cache(maxsize=1)
+def _observable_sources():
+    from datapaths import path
+
+    with open(path("symptom_dict.csv"), encoding="utf-8-sig", newline="") as source:
+        return {row["symptom_id"]: row["observable_from"] for row in csv.DictReader(source)}
+
+
+def options(session, catalog):
+    subjects = {"DEVICE_STATUS": ["DEVICE"], "LINK_METRIC": ["LINK"]}
+    all_types = ("NODE", "DEVICE", "LINK")
+    sources = _observable_sources()
+    row = session.get(KgVersion, catalog["knowledge_version"])
+    snapshot = row.snapshot
+    entities, triples = snapshot["entities"], snapshot["triples"].values()
+    cases = {}
+    for triple in triples:
+        target = entities.get(triple["tail"], {})
+        if triple["relation"] == "occursOn" and target.get("type") == "ObjectType" and target["name"] in all_types:
+            cases.setdefault(triple["head"], set()).add(target["name"])
+    symptom_types = {}
+    for triple in triples:
+        if triple["relation"] == "hasSymptom" and triple["head"] in cases:
+            symptom_types.setdefault(triple["tail"], set()).update(cases[triple["head"]])
+    result = []
+    for sid, label in catalog["symptoms"].items():
+        types = subjects.get(sources.get(sid))
+        if types is None:
+            explicit = symptom_types.get(catalog["entity_ids"].get(sid)) if sid.startswith("KGV-") else None
+            types = [kind for kind in all_types if explicit is None or kind in explicit]
+        result.append({"id": sid, "label": label, "objectTypes": types})
+    return result
 
 
 def _checksum(value):

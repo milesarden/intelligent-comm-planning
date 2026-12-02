@@ -24,7 +24,7 @@ def decode_file(request):
     except (binascii.Error, ValueError) as exc:
         raise datasets.ResourceDatasetError("文件内容不是有效的 Base64", 1001, 422) from exc
     if not data or len(data) > MAX_BYTES:
-        workspace.fail("文件必须非空且不超过 5 MiB")
+        workspace.fail("文件必须非空且不超过 5 MB")
     return data
 
 

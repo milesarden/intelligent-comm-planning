@@ -37,7 +37,7 @@ export interface DiagnosisScenario {
 }
 // 当前归档状态是读取元数据，不进入已冻结的场景版本。
 export interface DiagnosisVersionDetail extends DiagnosisScenarioVersion { scenarioArchived: boolean }
-export interface DiagnosisIssue { row?: number; field: string; objectId?: string; message: string }
+export interface DiagnosisIssue { row?: number; scenarioName?: string; field: string; objectId?: string; message: string }
 export interface DiagnosisBranch {
   source: 'RULE' | 'KG' | 'ML';
   conclusion: string;
@@ -177,13 +177,15 @@ export interface DiagnosisWorkspace {
   receipts: { requestId: string; signature: string; entityIds: string[] }[];
 }
 export interface DiagnosisSources { plans: PlanVersion[]; error: string | null }
+export interface DiagnosisSymptom { id: string; label: string; objectTypes?: FaultInput['objectType'][] }
+
 export interface DiagnosisLoaded {
   workspace: DiagnosisWorkspace | null;
   error: string | null;
   presets: DiagnosisPreset[];
   legacy: DiagnosisRecord[];
   sources: DiagnosisSources;
-  symptoms: { id: string; label: string }[];
+  symptoms: DiagnosisSymptom[];
   interferenceIds: string[];
 }
 export interface DiagnosisImportPreview {
@@ -194,6 +196,7 @@ export interface DiagnosisImportPreview {
 }
 export interface DiagnosisFile { name: string; mime: string; bytes: Uint8Array }
 export type ReportFormat = 'docx' | 'pdf' | 'json';
+export type DiagnosisDownloadFormat = ReportFormat | 'html';
 export interface DiagnosisMutation { baseRevision: string; requestId: string }
 // 普通目录只含身份和计数；冻结网络、故障输入及答案由选定详情读取。
 export type DiagnosisPlanOption = Pick<PlanVersion, 'id' | 'taskId' | 'name' | 'version' | 'preset' | 'snapshotId'> & {

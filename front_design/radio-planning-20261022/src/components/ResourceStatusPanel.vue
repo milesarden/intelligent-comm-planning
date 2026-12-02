@@ -19,13 +19,13 @@
       {{ status.refreshMode === 'latest' ? '跟随最新' : '固定批次' }} · 最近检查成功 {{ (status.refreshMode === 'latest' ? status.checkedAt : directoryCheckedAt) || '尚无' }}
       <span v-if="status.following"> · 正在读取最新状态</span><span v-if="stagedDirectory"> · 有待应用的目录检查结果</span>
     </p>
-    <p v-if="status.followError || directoryError" role="alert">刷新失败，保留最近有效状态：{{ status.followError || directoryError }}</p>
+    <p v-if="status.followError || directoryError" role="alert">刷新失败，保留最近有效状态：{{ uiVisibleText(status.followError || directoryError) }}</p>
     <p v-if="!services" role="status">状态服务未接入。</p>
-    <p v-if="pausedReason" role="status">{{ pausedReason }}</p>
+    <p v-if="pausedReason" role="status">{{ uiVisibleText(pausedReason) }}</p>
     <p v-if="status.busy" role="status">正在读取或核验快照…</p>
-    <p v-if="status.error || parseError" role="alert">{{ parseError || status.error }}</p>
-    <p v-if="status.notice" role="status">{{ status.notice }}</p>
-    <p v-if="leaveNotice" role="status">{{ leaveNotice }}</p>
+    <p v-if="status.error || parseError" role="alert">{{ uiVisibleText(parseError || status.error) }}</p>
+    <p v-if="status.notice" role="status">{{ uiVisibleText(status.notice) }}</p>
+    <p v-if="leaveNotice" role="status">{{ uiVisibleText(leaveNotice) }}</p>
     <button v-if="dirtyInput" class="btn small" :disabled="localBusy || !!status.pendingImport" @click="discardInput">放弃未提交导入输入</button>
     <details>
       <summary>已导入批次 · {{ status.snapshots?.total ?? '未知' }}</summary>
@@ -33,7 +33,7 @@
       <ul>
         <li v-for="item in status.snapshots?.items ?? []" :key="item.snapshot_id">
           <button class="btn small" :disabled="!entry.available.value || status.busy" @click="status.select(item, { complete: completeSnapshot })">{{ item.source_label }}</button>
-          <span>{{ item.snapshot_id }} · 导入 {{ item.imported_at }} · {{ item.total }} 台</span>
+          <span>导入 {{ item.imported_at }} · {{ item.total }} 台</span>
         </li>
       </ul>
       <div v-if="status.snapshots" class="toolbar">
@@ -45,9 +45,9 @@
     <section v-if="status.batch" aria-label="快照明细">
       <h3>{{ status.batch.source_label }} · 构造数据／非真实遥测</h3>
       <p data-testid="gis-status-state" :data-snapshot-id="status.batch.snapshot_id" :data-snapshot-revision="status.batch.snapshot_revision" :data-resource-revision="status.batch.resource_revision" :data-applied-at="status.appliedAt">
-        状态批次 {{ status.batch.snapshot_id }} · {{ status.batch.snapshot_revision }} · 资源 {{ status.batch.resource_revision }} · 状态应用成功 {{ status.appliedAt || '尚无' }} · 已读 {{ Object.keys(status.snapshotRecords).length }}/{{ status.batch.total }} 台
+        状态应用成功 {{ status.appliedAt || '尚无' }} · 已读 {{ Object.keys(status.snapshotRecords).length }}/{{ status.batch.total }} 台
       </p>
-      <p>{{ status.batch.provenance_note }}</p>
+      <p>{{ uiVisibleText(status.batch.provenance_note) }}</p>
       <p>采集范围 {{ status.batch.first_observed_at ?? '未知' }} 至 {{ status.batch.last_observed_at ?? '未知' }}；导入 {{ status.batch.imported_at }}</p>
       <p>正常 {{ status.batch.counts.NORMAL }} · 故障 {{ status.batch.counts.FAULT }} · 离线 {{ status.batch.counts.OFFLINE }} · 未知 {{ status.batch.counts.UNKNOWN }}</p>
       <label>快照状态
@@ -60,7 +60,7 @@
         <tbody><tr v-for="item in status.batchDetails?.items ?? []" :key="item.device_id" :data-device-id="item.device_id" :data-status="item.status ?? 'UNKNOWN'" :data-snapshot-revision="status.batch.snapshot_revision">
           <td>{{ item.device_id }}</td><td>{{ item.status === null ? '未知' : names[item.status] }}</td>
           <td>{{ item.alert === null ? '未知' : item.alert ? '有' : '无' }}</td>
-          <td>{{ item.observed_at ?? '未知' }}</td><td>{{ item.unknown_reasons.join('；') || '无' }}</td>
+          <td>{{ item.observed_at ?? '未知' }}</td><td>{{ uiVisibleText(item.unknown_reasons.join('；') || '无') }}</td>
         </tr></tbody>
       </table></div>
       <p v-if="status.batchDetails?.total === 0">该筛选下无记录</p>
@@ -72,29 +72,42 @@
     </section>
     <details v-if="status.importable">
       <summary>显式导入构造状态</summary>
+      <p>{{ status.revision ? '已读取当前台账版本' : '尚未读取台账版本' }}
+        <button type="button" class="btn small" :disabled="!status.revision" @click="copyRevision">复制版本号</button>
+      </p>
+      <button type="button" class="btn small" :disabled="!templateDevice || !status.revision || localBusy" @click="downloadTemplate">下载当前台账版本的状态 JSON 示例</button>
+      <p v-if="!templateDevice">读取设备列表后可下载示例。</p>
+      <p v-if="fileName">已选择 {{ fileName }}</p>
+      <p v-if="versionMismatch" role="status">文件版本与当前台账版本不一致。保存资源、上下架设备或切换地形场景都可能造成版本差异。</p>
+      <label v-if="versionMismatch"><input v-model="rebindConfirmed" type="checkbox" :disabled="localBusy || !!status.pendingImport" />按当前台账校验设备归属和型号后导入</label>
       <label>构造状态 JSON 文件<input ref="fileInput" type="file" accept=".json,application/json" :disabled="localBusy || !!status.pendingImport" @change="readFile" /></label>
       <label>原始导入请求<textarea v-model="raw" aria-label="状态导入 JSON" rows="8" :disabled="localBusy || !!status.pendingImport" /></label>
       <div class="toolbar">
         <button class="btn" :disabled="!entry.available.value || localBusy || !!status.pendingImport" @click="submit">校验并导入</button>
+        <button v-if="status.requestConflict" type="button" class="btn small" :disabled="localBusy || !!status.pendingImport" @click="renewRequest">生成新请求编号</button>
         <button v-if="status.pendingImport" class="btn" :disabled="status.busy" @click="status.verifyImport">核实原导入编号</button>
         <button v-if="status.importNotFound && status.pendingImport" class="btn" :disabled="status.busy" @click="status.submitImport(status.pendingImport)">原号重试导入</button>
         <button v-if="status.importNotFound" class="btn" :disabled="localBusy" @click="status.discardImportNotFound">放弃未查到导入（仅本地）</button>
       </div>
-      <p v-if="status.pendingImport">待核实编号 {{ status.pendingImport.request_id }}</p>
-      <p v-if="status.receipt">持久化回执 {{ status.receipt.request_id }} · {{ status.receipt.snapshot_id }}</p>
+      <p v-if="status.pendingImport">状态导入结果待核实</p>
+      <p v-if="status.receipt">状态导入已保存</p>
     </details>
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onScopeDispose, ref, shallowRef, useId, watch } from 'vue';
 import { useResourceStatusEntry } from '../stores/resource-status';
 import { useAuthStore } from '../stores/auth';
 import type { DeviceStatusClient } from '../services/device-status-http';
+import { randomUuid } from '../services/random-uuid';
+import { deviceStatusSchema, type DeviceStatusImport } from '../types/device-status-snapshot';
 import { validateStatusImport } from '../services/device-status-decode';
 import type { DeviceStatusHeader, DeviceStatusReceipt, StatusFilter, StatusPage } from '../types/device-status-snapshot';
 const props = withDefaults(defineProps<{
   enabled?: boolean; selectedIds?: string[]; hiddenCount?: number; pausedReason?: string;
   resourceRevision: string | undefined; total: number | null; queryBusy?: boolean; services?: DeviceStatusClient; allowImport?: boolean;
+  templateDevice?: { id: string; stationId: string; modelId: string } | null;
   allowFollow?: boolean; completeSnapshot?: boolean; backgroundEnabled?: boolean;
 }>(), { enabled: true, hiddenCount: 0, allowImport: false, allowFollow: false, completeSnapshot: false, backgroundEnabled: true });
 const emit = defineEmits<{
@@ -106,6 +119,13 @@ const entry = useResourceStatusEntry(() => props.enabled && !props.queryBusy, ()
 const status = entry.status, raw = ref(''), parseError = ref('');
 const fileInput = ref<HTMLInputElement | null>(null), fileName = ref(''), fileBusy = ref(false), leaveNotice = ref('');
 const acceptedInput = ref({ raw: '', fileName: '' });
+const rebindConfirmed = ref(false);
+const fileRevision = computed(() => {
+  try { const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value); return value.base_revision; }
+  catch { return ''; }
+});
+const versionMismatch = computed(() => !!fileRevision.value && !!status.revision && fileRevision.value !== status.revision);
+watch([raw, () => status.revision], () => { rebindConfirmed.value = false; });
 let submittedInput: { requestId: string; raw: string; fileName: string } | null = null;
 const dirtyInput = computed(() => raw.value !== acceptedInput.value.raw || fileName.value !== acceptedInput.value.fileName);
 const localBusy = computed(() => status.busy || fileBusy.value);
@@ -179,20 +199,56 @@ async function readFile(event: Event) {
   if (status.busy || status.pendingImport) return;
   const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return;
   // 换文件即废弃旧原文；新文件失败时不能提交上一份内容。
-  raw.value = ''; fileName.value = file.name; parseError.value = ''; submittedInput = null;
+  raw.value = ''; fileName.value = `${file.name}（${(file.size / 1024).toFixed(1)} KB）`; parseError.value = ''; submittedInput = null;
   const serial = ++fileSerial; fileBusy.value = false;
-  if (file.size > 2 * 1024 * 1024) { parseError.value = '导入文件不能超过 2 MiB'; return; }
+  if (file.size > 2 * 1024 * 1024) { parseError.value = '导入文件不能超过 2 MB'; return; }
   fileBusy.value = true;
   try { const content = await file.text(); if (serial === fileSerial) { raw.value = content; parseError.value = ''; } }
   catch { if (serial === fileSerial) parseError.value = '文件读取失败'; }
   finally { if (serial === fileSerial) fileBusy.value = false; }
 }
+async function copyRevision() {
+  try { await navigator.clipboard.writeText(status.revision); }
+  catch { parseError.value = '复制失败，可下载状态示例文件查看版本号。'; }
+}
+function downloadTemplate() {
+  const device = props.templateDevice;
+  if (!device || !status.revision) return;
+  const example: DeviceStatusImport = {
+    schema_version: deviceStatusSchema, context: 'ledger', request_id: randomUuid(),
+    base_revision: status.revision, data_origin: 'SYNTHETIC_INTEGRATION',
+    source_label: '当前台账设备状态示例', provenance_note: '仅为接口联调示例，状态未采集。',
+    records: [{ device_id: device.id, node_id: device.stationId, model_id: device.modelId,
+      observed_at: null, status: null, alert: null, unknown_reasons: ['示例未提供实际观测'] }],
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(example, null, 2)], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `设备状态示例-${status.revision}.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function renewRequest() {
+  try {
+    const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value);
+    raw.value = JSON.stringify({ ...value, request_id: randomUuid() }, null, 2);
+  } catch { parseError.value = '请先修正状态 JSON。'; }
+}
 async function submit() {
   if (!entry.available.value || localBusy.value) return;
   try {
-    const value: unknown = JSON.parse(raw.value); validateStatusImport(value); parseError.value = '';
-    submittedInput = { requestId: value.request_id, raw: raw.value, fileName: fileName.value };
-    await status.submitImport(value);
+    const value: unknown = JSON.parse(raw.value.replace(/^\uFEFF/, '')); validateStatusImport(value); parseError.value = '';
+    if (value.base_revision !== status.revision && !rebindConfirmed.value) {
+      parseError.value = '请先确认按当前台账校验后导入，或使用当前版本的设备状态文件。';
+      return;
+    }
+    const note = `原文件资源版本 ${value.base_revision}，由操作员确认按当前台账重新校验。`;
+    const request = value.base_revision === status.revision ? value : {
+      ...value, base_revision: status.revision, request_id: randomUuid(),
+      provenance_note: `${note} ${value.provenance_note}`.slice(0, 1000),
+    };
+    submittedInput = { requestId: request.request_id, raw: raw.value, fileName: fileName.value };
+    await status.submitImport(request);
   }
   catch (e) { parseError.value = e instanceof Error ? e.message : '导入 JSON 无效'; }
 }

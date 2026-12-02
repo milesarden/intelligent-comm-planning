@@ -15,7 +15,7 @@ export function knowledgeGraphPalette(theme: KnowledgeGraphTheme = 'dark') {
         tooltipBorder: '#416883', tooltipText: '#def0ff' };
 }
 // 只计算显示位置、标签和样式，不推导业务关系或状态。
-export function knowledgeGraphModel(graph:KnowledgeGraph,selectedId:string,_typeIds:string[],relationNames:Record<string,string>,matchedIds:readonly string[] = [],viewport?:KnowledgeGraphViewport,availableMedia?:ReadonlySet<string>,theme:KnowledgeGraphTheme='dark') {
+export function knowledgeGraphModel(graph:KnowledgeGraph,selectedId:string,_typeIds:string[],relationNames:Record<string,string>,matchedIds:readonly string[] = [],viewport?:KnowledgeGraphViewport,availableMedia?:ReadonlySet<string>,theme:KnowledgeGraphTheme='dark', zoom=1) {
   const palette = knowledgeGraphPalette(theme);
   const selected=graph.entities.find(e=>e.id===selectedId);
   const matches=new Set(matchedIds);
@@ -35,11 +35,16 @@ export function knowledgeGraphModel(graph:KnowledgeGraph,selectedId:string,_type
     const photo=knowledgeMedia(e),photoLoaded=photo&&(!availableMedia||availableMedia.has(photo.url));
     // 明确点选优先于命中高亮；概览仍保留分类颜色与实体形状。
     const matched=!selected&&matches.has(e.id);
+    const full = active || graph.entities.length <= 20 || (matched && matches.size <= 12) || zoom >= 1.8;
+    const limit = zoom >= 1.3 ? 16 : 8;
+    const chars = [...displayName];
+    const caption = full ? (displayName.match(/.{1,14}/gu)?.join('\n') ?? displayName)
+      : chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : displayName;
     const category=visibleCategories.indexOf(e.category),group=groups[category],local=group.findIndex(n=>n.id===e.id),countColumns=columns[category];
     const offsetX=category===2?width/2:(category%2)*width;
     const x=selected?(active?450:450+Math.cos(angle)*(180+ring*105)):offsetX+100+(local%countColumns)*130;
     const y=selected?(active?300:300+Math.sin(angle)*(160+ring*85)):100+Math.floor(category/2)*height+Math.floor(local/countColumns)*130;
-    return {id:e.id,name:displayName,x,y,symbol:'image://'+(photoLoaded?photo.url:style(e.type).url),symbolKeepAspect:true,symbolSize:active?76:matched?58:48,category:categories.indexOf(e.category),itemStyle:{color:style(e.type).color,opacity:(selected&&!active)||(!selected&&matches.size>0&&!matched)?0.55:1,borderWidth:active||matched?3:1,borderColor:active?palette.active:matched?palette.matched:palette.border,shadowBlur:active?14:matched?10:0,shadowColor:active?palette.active:matched?palette.matched:'transparent'},label:{show:!dense||active||(matched&&matches.size<=12),position:'bottom',color:palette.label,fontSize:11,formatter:displayName.length>8?displayName.slice(0,7)+'…':displayName},emphasis:{label:{show:true,formatter:displayName,color:palette.label,backgroundColor:palette.labelBackground,padding:5}}};
+    return {id:e.id,name:displayName,x,y,symbol:'image://'+(photoLoaded?photo.url:style(e.type).url),symbolKeepAspect:true,symbolSize:active?76:matched?58:48,category:categories.indexOf(e.category),itemStyle:{color:style(e.type).color,opacity:(selected&&!active)||(!selected&&matches.size>0&&!matched)?0.55:1,borderWidth:active||matched?3:1,borderColor:active?palette.active:matched?palette.matched:palette.border,shadowBlur:active?14:matched?10:0,shadowColor:active?palette.active:matched?palette.matched:'transparent'},label:{show:!dense||full||zoom>=1.3,position:'bottom',color:palette.label,fontSize:full?12:11,formatter:caption},emphasis:{label:{show:true,formatter:displayName,color:palette.label,backgroundColor:palette.labelBackground,padding:5}}};
   });
   const legend=visibleCategories.map(name=>({name,items:[...new Set(graph.entities.filter(e=>e.category===name).map(e=>e.type))].map(type=>({type,...style(type)}))}));
   // 图坐标随画布缩放，符号以像素绘制；限制最近邻占比以留出关系线通道。

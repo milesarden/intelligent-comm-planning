@@ -9,7 +9,7 @@
 - Python 3.12；生产依赖见 `requirements.txt`，开发和测试依赖见 `requirements-dev.txt`。
 - 数据层使用 SQLAlchemy 2.x、Alembic；Windows 便携实例使用 SQLite，PostgreSQL/PostGIS 按目标环境单独验证。
 - 数据库连接通过 `DATABASE_URL` 指定。迁移、资源初始化和身份配置分别执行，启动服务不代替这些准备步骤。
-- 当前迁移源码终点为 `0023_local_identity_system`，实际以 `migrations/versions/` 和 `alembic heads` 为准；实例数据库版本需单独核对。
+- 当前迁移源码终点为 `0024_plan_confirmed_config`，实际以 `migrations/versions/` 和 `alembic heads` 为准；实例数据库版本需单独核对。
 
 在仓库根目录查看迁移信息：
 

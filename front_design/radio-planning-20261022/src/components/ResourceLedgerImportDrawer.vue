@@ -29,7 +29,7 @@
       ></div
     >
     <p class="readonly-note"
-      >UTF-8 CSV 或 XLSX；≤5 MiB、合计≤5000 行。XLSX 同批校验节点引用；日期请用带时区文本。</p
+      >UTF-8 CSV 或 XLSX；≤5 MB、合计≤5000 行。XLSX 同批校验节点引用；日期请用带时区文本。</p
     >
     <input
       type="file"
@@ -47,7 +47,7 @@
       v-if="localError || editor.error"
       class="error"
       role="alert"
-      >{{ localError || editor.error }}</p
+      >{{ uiVisibleText(localError || editor.error) }}</p
     >
     <button
       v-if="editor.importFile?.bytes.length"
@@ -75,21 +75,21 @@
             @click="locateIssue(issue)"
             >{{ issue.sheet }} · 第 {{ issue.row ?? '—' }} 行</button
           ><span v-else>{{ issue.sheet }} · 第 {{ issue.row ?? '—' }} 行</span> ·
-          {{ issue.objectId }} / {{ issue.field }}：{{ issue.message }}</li
+          {{ uiVisibleText(issue.objectId) }} / {{ issue.field }}：{{ uiVisibleText(issue.message) }}</li
         ></ul
       >
       <p
         v-if="locationNotice"
         class="readonly-note"
         role="status"
-        >{{ locationNotice }}</p
+        >{{ uiVisibleText(locationNotice) }}</p
       >
       <ul class="readonly-note"
         ><li
           v-for="(issue, index) in editor.importPreview.warnings"
           :key="index"
-          >来源提示 · {{ issue.sheet }} 第 {{ issue.row ?? '—' }} 行 · {{ issue.objectId }}：{{
-            issue.message
+          >来源提示 · {{ issue.sheet }} 第 {{ issue.row ?? '—' }} 行 · {{ uiVisibleText(issue.objectId) }}：{{
+            uiVisibleText(issue.message)
           }}</li
         ></ul
       >
@@ -137,6 +137,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { nextTick, ref, toRaw, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useResourceLedgerEditStore } from '../stores/resource-ledger-edit';
@@ -201,7 +202,7 @@ async function choose(event: Event) {
   localError.value = '';
   editor.importPreview = null;
   if (file.size > RESOURCE_MAX_FILE_BYTES) {
-    localError.value = '单文件最多 5 MiB';
+    localError.value = '单文件最多 5 MB';
     return;
   }
   const token = ++serial,

@@ -162,7 +162,7 @@ def _inspect_archive(archive):
             or len({posixpath.normpath(item.filename).lower() for item in members}) != len(members)):
         raise _FileError("XLSX ZIP 成员过多或名称重复")
     if sum(item.file_size for item in members) > MAX_ZIP_BYTES:
-        raise _FileError("XLSX ZIP 展开总量超过 32 MiB")
+        raise _FileError("XLSX ZIP 展开总量超过 32 MB")
     roots = {}
     for item in members:
         name = item.filename.lower()
@@ -446,7 +446,7 @@ def parse_import(tables: dict, file_name: str, data: bytes, kind: str, bounds=No
         if kind not in HEADERS or not isinstance(file_name, str):
             raise _FileError("导入类型或文件名无效")
         if not isinstance(data, bytes) or not data or len(data) > MAX_FILE_BYTES:
-            raise _FileError("文件不能为空且不得超过 5 MiB")
+            raise _FileError("文件不能为空且不得超过 5 MB")
         if file_name.lower().endswith(".csv"):
             records = _csv_records(data, kind)
         elif file_name.lower().endswith(".xlsx"):
@@ -600,7 +600,7 @@ def make_template(tables, format, kind):
                 ("模板示例", "来自当前资源真实行及关联行；不新造设备型号或状态；按 ID 新增或更新，未出现记录保留"),
                 ("只读字段", "既有节点结构、设备关联及状态不可修改；availability 只读，新增设备必须 ACTIVE"),
                 ("单位与空值", "WGS84 lon/lat；kHz、dBm、m；布尔值仅 true/false；未知数值留空，不补零或正常"),
-                ("文件限制", "最多 5 MiB、5000 业务行；不接受公式、宏、隐藏数据、额外工作表或 Excel 日期对象"),
+                ("文件限制", "最多 5 MB、5000 业务行；不接受公式、宏、隐藏数据、额外工作表或 Excel 日期对象"),
                 ("CSV 文本转义", "公式前缀及 ~rp~ 前缀文本采用 ~rp~ 加 JSON 字符串；安装时间使用带时区 ISO 文本"),
             ]:
                 notes.append(row)

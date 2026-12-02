@@ -6,9 +6,9 @@
     :data-feedback-operation="feedback?.operation"
   >
     <template v-if="display"
-      ><strong>{{ display.operationLabel }}失败</strong><p>{{ display.message }}</p>
+      ><strong>{{ display.operationLabel }}失败</strong><p>{{ uiVisibleText(display.message) }}</p>
       <p v-if="feedback?.operation === 'job'">查询中断，当前显示上次成功结果。</p>
-      <p v-if="display.reason !== null">不可行原因：{{ display.reason }}</p>
+      <p v-if="display.reason !== null">不可行原因：{{ uiVisibleText(display.reason) }}</p>
       <div v-if="display.suggestions.length"
         ><strong>建议</strong
         ><ul
@@ -45,14 +45,8 @@
             >{{ planningIssueText(issue) }}</p
           ></div
         >
-        <p
-          v-if="display.code !== undefined || display.requestId !== undefined"
-          class="metadata"
-          ><span v-if="display.code !== undefined">业务码：{{ display.code }}</span
-          ><span v-if="display.requestId !== undefined">请求 ID：{{ display.requestId }}</span></p
-        >
         <div v-if="display.errorDetail !== null"
-          ><strong>错误详情</strong><pre>{{ display.errorDetail }}</pre>
+          ><strong>错误详情</strong><pre>{{ uiVisibleText(display.errorDetail) }}</pre>
         </div>
         <details v-if="display.rawDetails !== null"
           ><summary>查看原始接口详情</summary><pre>{{ display.rawDetails }}</pre>
@@ -69,6 +63,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { planningIssueText } from '../services/planning-issue-display';
 import {

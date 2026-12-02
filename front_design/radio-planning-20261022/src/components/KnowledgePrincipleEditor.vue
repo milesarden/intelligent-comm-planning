@@ -95,7 +95,7 @@
       :key="issue.message"
       class="step-error"
       role="alert"
-      >{{ knowledgeText(issue.message) }}</p
+      >{{ uiVisibleText(knowledgeText(issue.message)) }}</p
     >
     <KnowledgePrincipleFlow
       :entity="entity"
@@ -104,6 +104,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import type {
   KnowledgeEntity,

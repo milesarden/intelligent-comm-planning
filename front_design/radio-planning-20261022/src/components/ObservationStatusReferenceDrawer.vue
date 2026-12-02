@@ -1,20 +1,20 @@
 <template>
   <AppDrawer :visible="visible && canView" title="观测冻结状态引用" width="900px" @update:visible="!$event && close()">
     <p v-if="busy" role="status">正在核验观测绑定和冻结状态…</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="error" class="error" role="alert">{{ uiVisibleText(error) }}</p>
     <button v-if="error && !busy" class="btn" @click="load(page)"><i class="pi pi-refresh" aria-hidden="true" />重新核验</button>
     <template v-if="result">
       <p class="origin">观测与设备状态的冻结关联</p>
       <p v-if="currentResourceRevision && currentResourceRevision !== result.header.resource_revision" class="origin">历史资源快照 · 只读</p>
       <dl class="identity">
-        <dt>观测集</dt><dd>{{ result.target.datasetId }}</dd>
-        <dt>观测版本</dt><dd>{{ result.target.datasetRevision }}</dd>
-        <dt>资源来源版本</dt><dd>{{ result.header.resource_revision }}</dd>
-        <dt>状态快照</dt><dd>{{ result.header.snapshot_id }}</dd>
-        <dt>快照版本</dt><dd>{{ result.header.snapshot_revision }}</dd>
-        <dt>冻结绑定版本</dt><dd>{{ result.reference.refRevision }}</dd>
+        <dt>观测集</dt><dd>{{ uiVisibleText(result.target.datasetId) }}</dd>
+        <dt>观测版本</dt><dd>{{ uiVisibleText(result.target.datasetRevision) }}</dd>
+        <dt>资源来源版本</dt><dd>{{ uiVisibleText(result.header.resource_revision) }}</dd>
+        <dt>状态快照</dt><dd>{{ result.header.source_label }}</dd>
+        <dt>快照版本</dt><dd>{{ uiVisibleText(result.header.snapshot_revision) }}</dd>
+        <dt>冻结绑定版本</dt><dd>{{ uiVisibleText(result.reference.refRevision) }}</dd>
         <dt>状态来源</dt><dd>{{ result.header.source_label }}</dd>
-        <dt>来源说明</dt><dd>{{ result.header.provenance_note }}</dd>
+        <dt>来源说明</dt><dd>{{ uiVisibleText(result.header.provenance_note) }}</dd>
         <dt>采集范围</dt><dd>{{ result.header.first_observed_at ?? '未知' }} 至 {{ result.header.last_observed_at ?? '未知' }}</dd>
         <dt>导入时间</dt><dd>{{ result.header.imported_at }}</dd>
       </dl>
@@ -26,7 +26,7 @@
             <td>{{ item.device_id }}</td><td>{{ item.node_id }}</td><td>{{ item.model_id }}</td>
             <td>{{ item.status === null ? '未知' : statusLabels[item.status] }}</td>
             <td>{{ item.alert === null ? '未知' : item.alert ? '告警' : '无告警' }}</td>
-            <td>{{ item.observed_at ?? '未知' }}</td><td>{{ item.unknown_reasons.join('；') || '无' }}</td>
+            <td>{{ item.observed_at ?? '未知' }}</td><td>{{ uiVisibleText(item.unknown_reasons.join('；') || '无') }}</td>
           </tr></tbody>
         </table>
       </div>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { readObservationStatusReference, type ObservationStatusReferencePage,

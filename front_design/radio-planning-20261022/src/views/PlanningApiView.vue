@@ -31,12 +31,12 @@
       v-if="routeTaskError"
       class="notice warn"
       role="alert"
-      >{{ routeTaskError }}</p
+      >{{ uiVisibleText(routeTaskError) }}</p
     >
     <div v-if="route.query.editTask === '1'" class="toolbar" aria-label="GIS任务编辑返回">
       <button class="btn primary" :disabled="gisTaskReturning || !task.editable || task.busy || !!task.pendingSave" @click="saveAndReturnToGis"><i class="pi pi-save" aria-hidden="true" />保存任务并返回 GIS</button>
       <button class="btn" :disabled="gisTaskReturning || !task.saved" @click="returnToGis"><i class="pi pi-arrow-left" aria-hidden="true" />返回 GIS 任务</button>
-      <span v-if="gisTaskReturnError" role="alert">{{ gisTaskReturnError }}</span>
+      <span v-if="gisTaskReturnError" role="alert">{{ uiVisibleText(gisTaskReturnError) }}</span>
     </div>
     <div
       v-if="route.query.from === 'diagnosis' && !routeTaskError"
@@ -71,11 +71,11 @@
       "
     />
     <div v-if="planning.jobStatus" class="notice planning-job-status" :class="{ warn: planning.jobStatus.warning }" :role="planning.jobStatus.warning ? 'alert' : 'status'" aria-live="polite">
-      <span>{{ planning.jobStatus.message }}</span>
+      <span>{{ uiVisibleText(planning.jobStatus.message) }}</span>
       <button v-if="planning.job" class="text-link" @click="planning.step = 2; resultCollapsed = false">查看当前作业</button>
       <button v-if="planning.queryError || planning.unverifiedActiveJobId" class="text-link" :disabled="planning.busy || !!planning.pending" @click="planning.refreshJob()">恢复查询</button>
     </div>
-    <p v-if="terrainMessage" class="notice warn" role="status">{{ terrainMessage }} 站点和链路仍可浏览。</p>
+    <p v-if="terrainMessage" class="notice warn" role="status">{{ uiVisibleText(terrainMessage) }} 站点和链路仍可浏览。</p>
     <details
       v-if="planning.step !== 1 && planning.job?.solutions"
       class="solution-choices"
@@ -135,6 +135,7 @@
           resource-read
           :terrain-basemap="terrainBasemap"
           :show-roads="false"
+          :collapsible-legend="planning.step !== 1"
           :resource-frame="planning.step === 1 ? resources.frame : null"
           :resource-bounds="bounds"
           :planning-overlay="overlay"
@@ -217,7 +218,7 @@
               ? currentObjectLabel
               : workspaceMode === 'manage' ? '方案管理'
                 : workspaceMode === 'view' ? '只读查看方案'
-                  : workspaceMode === 'adjust' ? '调整方案' : '保存方案与版本对比'
+                  : workspaceMode === 'adjust' ? '调整方案' : workspaceMode === 'coverage' ? '冻结覆盖计算' : '保存方案与版本对比'
           }}</strong>
           <p>{{ workflowHint }}</p>
           <p
@@ -241,9 +242,9 @@
               <h2>{{ currentObjectLabel }}</h2>
               <p role="status">{{ planSaveState }}</p>
               <dl v-if="planning.result" class="plan-metrics">
-                <div><dt>网络连通率</dt><dd>{{ planning.result.metrics.connectivityPercent ?? '未提供' }}%</dd></div>
-                <div><dt>总辐射功率</dt><dd>{{ planning.result.metrics.totalRadiatedPowerW ?? '未提供' }} W</dd></div>
-                <div><dt>抗毁性</dt><dd>{{ planning.result.metrics.survivabilityPercent ?? '未提供' }}%</dd></div>
+                <div><dt>网络连通率</dt><dd>{{ formatPlanningMetric(planning.result.metrics.connectivityPercent) }}%</dd></div>
+                <div><dt>总辐射功率</dt><dd>{{ formatPlanningMetric(planning.result.metrics.totalRadiatedPowerW) }} W</dd></div>
+                <div><dt>抗毁性</dt><dd>{{ formatPlanningMetric(planning.result.metrics.survivabilityPercent) }}%</dd></div>
                 <div><dt>部署节点</dt><dd>{{ planning.result.nodes.length }}</dd></div>
               </dl>
               <p v-if="hasAdjustmentWork || planning.adjustmentDirty" class="notice">调整草稿已保留，可继续调整、计算和对比。</p>
@@ -251,18 +252,28 @@
                 <button class="btn" :disabled="!planning.result" @click="switchWorkspaceMode('view')">查看方案</button>
                 <button class="btn" :disabled="!planning.result || planning.busy || !!planning.pending" @click="enterAdjustmentWorkspace">调整方案</button>
                 <button class="btn primary" :disabled="!planning.result" @click="switchWorkspaceMode('save')">保存方案</button>
+                <button class="btn" :disabled="!!coverageEntryReason" :aria-describedby="coverageEntryReason ? 'planning-coverage-entry-reason' : undefined" @click="openCoverageWorkspace">进入覆盖计算</button>
               </div>
+              <p v-if="coverageEntryReason" id="planning-coverage-entry-reason" class="entry-reason" role="status">覆盖计算暂不可用：{{ uiVisibleText(coverageEntryReason) }}</p>
               <button class="text-link" @click="switchWorkspaceMode('save')">历史版本与方案对比</button>
               <button v-if="planning.adjustmentParent" class="text-link" :disabled="planning.busy || planning.running || !!planning.pending" @click="discardAdjustmentWorkspace">放弃本次调整</button>
             </template>
             <template v-else>
-              <div class="toolbar"><button class="btn small" @click="returnToManagement">返回方案管理</button><span>{{ workspaceMode === 'view' ? '只读查看，不会修改已保存方案' : workspaceMode === 'adjust' ? '调整 → 计算覆盖 → 查看效果 → 对比 → 保存' : '保存新版本并保留原方案' }}</span></div>
+              <div class="toolbar"><button class="btn small" @click="returnToManagement">返回方案管理</button><span v-if="workspaceMode !== 'coverage'">{{ workspaceMode === 'view' ? '只读查看，不会修改已保存方案' : workspaceMode === 'adjust' ? '调整 → 计算覆盖 → 查看效果 → 对比 → 保存' : '保存新版本并保留原方案' }}</span></div>
               <p v-if="workspaceMode === 'adjust'" role="status">{{ planning.adjustmentStatus }}</p>
               <p v-if="workspaceMode === 'adjust' && !frozenCoverageQuery" class="notice warn" role="status">当前调整与已有覆盖来源不一致。请完成本次调整预览后重新计算覆盖；基准方案的旧结果不会用于当前候选方案。</p>
               <div v-if="workspaceMode === 'adjust'" class="toolbar">
                 <button class="btn" @click="switchWorkspaceMode('save')">对比与保存调整结果</button>
               </div>
             </template>
+          </section>
+          <section v-if="planning.step === 2 || workspaceMode === 'view'" class="coverage-summary" aria-label="方案覆盖结果摘要">
+            <h3>覆盖结果</h3>
+            <button v-if="planning.selectedPlan?.adjustment && planning.selectedPlan.jobId && planning.selectedPlan.resourceRevision" class="btn small" :disabled="planning.busy || !!planning.pending" @click="readSavedCandidateCoverage(!frozenCoverageQuery?.planId.startsWith('PREVIEW-'))">{{ uiVisibleText(frozenCoverageQuery?.planId.startsWith('PREVIEW-') ? '读取保存版本自身覆盖' : '读取该版本原候选覆盖') }}</button>
+            <p v-if="planning.selectedPlan && frozenCoverageQuery?.planId.startsWith('PREVIEW-')" role="status">该覆盖来自此保存版本的原候选作业快照，仍保留实际候选来源标识。</p>
+            <p>{{ frozenCoverageForMap ? '当前方案已有覆盖结果，可在地图查看选中设备的覆盖范围。' : '当前方案尚无已读取且匹配的覆盖结果，可读取缓存或重新计算。' }}</p>
+            <button class="btn primary small" :disabled="!!coverageEntryReason" :aria-describedby="coverageEntryReason ? 'planning-coverage-entry-reason' : undefined" @click="openCoverageWorkspace">进入覆盖计算</button>
+            <p v-if="coverageEntryReason" id="planning-coverage-entry-reason" class="entry-reason" role="status">覆盖计算暂不可用：{{ uiVisibleText(coverageEntryReason) }}</p>
           </section>
           <PlanningApiProgressPanel
             v-if="
@@ -289,14 +300,11 @@
             @focus="resultFocus"
             @coverage="showCoverage = $event"
           />
-          <section v-if="planning.step === 2 || workspaceMode === 'view'" class="coverage-summary" aria-label="方案覆盖结果摘要">
-            <h3>覆盖结果</h3>
-            <button v-if="planning.selectedPlan?.adjustment && planning.selectedPlan.jobId && planning.selectedPlan.resourceRevision" class="btn small" :disabled="planning.busy || !!planning.pending" @click="readSavedCandidateCoverage(!frozenCoverageQuery?.planId.startsWith('PREVIEW-'))">{{ frozenCoverageQuery?.planId.startsWith('PREVIEW-') ? '读取保存版本自身覆盖' : '读取该版本原候选覆盖' }}</button>
-            <p v-if="planning.selectedPlan && frozenCoverageQuery?.planId.startsWith('PREVIEW-')" role="status">该覆盖来自此保存版本的原候选作业快照，仍保留实际候选来源标识。</p>
-            <p>{{ frozenCoverageForMap ? '当前方案已有覆盖结果，可在地图查看选中设备的覆盖范围。' : '当前方案尚无已读取且匹配的覆盖结果，请进入调整工作区读取缓存或计算。' }}</p>
-            <button class="btn small" :disabled="!planning.result || planning.busy || !!planning.pending" @click="enterAdjustmentWorkspace">{{ frozenCoverageForMap ? '查看覆盖详情' : '进入覆盖计算' }}</button>
-          </section>
-          <FrozenCoveragePanel v-if="lastCoverageQuery" v-show="planning.step === 2 || (planning.step === 3 && (workspaceMode === 'view' || workspaceMode === 'adjust') && (!!frozenCoverageQuery || coveragePanel?.hasProtectedSelection()))" ref="coveragePanel" :query="lastCoverageQuery" :readonly="planning.step !== 3 || workspaceMode !== 'adjust'" :active="(planning.step === 2 || planning.step === 3 && (workspaceMode === 'view' || workspaceMode === 'adjust')) && !!frozenCoverageQuery"
+          <FrozenCoveragePanel v-if="lastCoverageQuery"
+            v-show="planning.step === 2 || (coveragePanelActive && (!!frozenCoverageQuery || coveragePanel?.hasProtectedSelection()))"
+            ref="coveragePanel" :query="lastCoverageQuery" :readonly="!coverageWritable"
+            :active="(planning.step === 2 || coveragePanelActive) && !!frozenCoverageQuery"
+            :blocked-reason="workspaceMode === 'coverage' ? coverageEntryReason : ''"
             :services="collaborationHttp.frozenCoverage" @overlay="acceptFrozenCoverage" />
           <PlanningAdjustmentDrawer
             v-if="
@@ -381,18 +389,24 @@
           </details>
         </div>
         <div class="analysis-entry">
-          <button v-if="planning.selectedPlan && !analysisPlanConfirmed" class="btn small" :disabled="!!analysisValidationReason || analysisEntryBusy" @click="confirmAnalysisPlan">{{ analysisEntryBusy ? '正在核对分析方案…' : '确认用于干扰分析' }}</button>
+          <button v-if="planning.selectedPlan && !analysisPlanConfirmed" class="btn small"
+            :disabled="!!analysisValidationReason || analysisEntryBusy"
+            :aria-describedby="analysisValidationReason || analysisEntryBusy || analysisEntryError ? 'analysis-entry-reason' : undefined"
+            @click="confirmAnalysisPlan">{{ analysisEntryBusy ? '正在核对分析方案…' : '确认用于干扰分析' }}</button>
           <span v-if="analysisPlanConfirmed && planning.selectedPlan" role="status">已确认分析输入：{{ planning.selectedPlan.name }} · {{ planning.selectedPlan.version }}</span>
           <button
             class="btn small"
             :disabled="!!analysisEntryReason || analysisEntryBusy"
+            :aria-describedby="analysisDisplayedReason ? 'analysis-entry-reason' : undefined"
             :onClick="analysisEntry.open"
             >{{ analysisEntryBusy ? '正在核对分析方案…' : '进入干扰分析' }}</button
           >
           <p
-            v-if="analysisEntryError || analysisEntryReason"
+            v-if="analysisDisplayedReason"
+            id="analysis-entry-reason"
+            class="entry-reason"
             :role="analysisEntryError ? 'alert' : 'status'"
-            >{{ analysisEntryError || analysisEntryReason }}</p
+            >{{ analysisEntryError ? '方案核对未通过' : '暂无法进入干扰分析' }}：{{ uiVisibleText(analysisDisplayedReason) }}</p
           >
           <button v-if="!planning.selectedPlan && planning.result" class="text-link" @click="planning.step = 3; switchWorkspaceMode('save')">保存并选择分析方案</button>
           <button v-if="analysisEntryError" class="text-link" @click="planning.step = 3; switchWorkspaceMode('view')">核对所选方案配置</button>
@@ -470,6 +484,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import { formatPlanningMetric } from '../services/planning-result-display';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue';
 import { useTerrainBasemap } from '../composables/useTerrainBasemap';
 import DeploymentConstraintsSummary from '../components/DeploymentConstraintsSummary.vue';
@@ -477,6 +493,7 @@ import PlanningOptionsSummary from '../components/PlanningOptionsSummary.vue';
 import PlanningSolutionsPanel from '../components/PlanningSolutionsPanel.vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { modulePath } from '../config/embedded-pages';
+import { onResourceCommit } from '../services/resource-revision-event';
 import { useTaskInputStore } from '../stores/task-input';
 import { usePlanningApiStore } from '../stores/planning-api';
 import { useResourceReadStore } from '../stores/resource-read';
@@ -508,7 +525,8 @@ import { verifyPlanningInterferenceEntry } from '../services/planning-interferen
 import { resolvePlanningCoverageQuery } from '../services/planning-coverage-query';
 import { saveTaskForGis } from '../services/gis-task-edit-entry';
 
-const workspaceMode = ref<'manage' | 'view' | 'adjust' | 'save'>('manage');
+type PlanningWorkspaceMode = 'manage' | 'view' | 'adjust' | 'save' | 'coverage';
+const workspaceMode = ref<PlanningWorkspaceMode>('manage');
 const task = useTaskInputStore();
 const planning = usePlanningApiStore();
 const resources = useResourceReadStore();
@@ -522,6 +540,22 @@ const previewSide = ref<'before' | 'after'>('after');
 const frozenCoverage=shallowRef<FrozenCoverageOverlay|null>(null);
 const candidateCoverageOrigins=shallowRef<FrozenCoverageQuery[]>([]);
 const coveragePanel=ref<InstanceType<typeof FrozenCoveragePanel>>();
+const coveragePanelActive = computed(
+  () => planning.step === 3 && ['view', 'adjust', 'coverage'].includes(workspaceMode.value),
+);
+const coverageWritable = computed(
+  () => coveragePanelActive.value && workspaceMode.value !== 'view',
+);
+const coverageEntryReason = computed(() => {
+  if (!task.readable || auth.blocked || !auth.can('planning.execute')) return '当前账号无法执行覆盖计算';
+  if (!collaborationHttp.frozenCoverage) return '覆盖计算服务未接入';
+  if (planning.pending) return '请先核实原规划请求';
+  if (planning.running || planning.busy) return '请等待当前规划操作完成';
+  if (planning.adjustmentDirty) return '请先处理未保存的方案调整';
+  if (!planning.selectedPlan) return '请先保存规划结果，再打开已保存的方案';
+  return planning.adjustmentUnavailable() ||
+    (!planning.selectedPlan.resourceRevision ? '所选方案缺少资源版本，无法绑定覆盖结果' : '');
+});
 const changingStep=ref(false);
 async function changePlanningStep(step:number){
   if(changingStep.value||auth.blocked||!task.readable||step===planning.step)return;
@@ -533,7 +567,7 @@ const frozenCoverageQuery=computed<FrozenCoverageQuery|null>(()=>resolvePlanning
   selectedPlan:planning.selectedPlan, adjustmentParent:planning.adjustmentParent,
   adjustmentResult:planning.adjustmentResult, job:planning.job,
   inAdjustment:planning.step===3 && workspaceMode.value==='adjust', previewSide:previewSide.value,
-  dirty:planning.adjustmentDirty, running:planning.running, pending:!!planning.pending, candidateOrigins:candidateCoverageOrigins.value,
+  dirty:planning.adjustmentDirty, running:planning.running, pending:!!planning.pending, candidateOrigins:workspaceMode.value === 'coverage' ? [] : candidateCoverageOrigins.value,
 }));
 function acceptFrozenCoverage(value:FrozenCoverageOverlay|null) {
   frozenCoverage.value=value;const query=frozenCoverageQuery.value;
@@ -626,6 +660,9 @@ const analysisEntryOwner = computed(() =>
 );
 const analysisPlanConfirmed = computed(() => !!planning.selectedPlan && (planning.selectedPlan.state === 'CONFIRMED' || analysisConfirmedOwner.value === analysisEntryOwner.value));
 const analysisEntryReason = computed(() => analysisValidationReason.value || (!analysisPlanConfirmed.value ? '请点击“确认用于干扰分析”，核对所选方案版本' : ''));
+const analysisDisplayedReason = computed(
+  () => analysisEntryBusy.value ? '正在核对当前方案，请稍候' : analysisEntryError.value || analysisEntryReason.value,
+);
 async function confirmAnalysisPlan() {
   if (analysisValidationReason.value || analysisEntryBusy.value || !planning.selectedPlan) return;
   const owner = analysisEntryOwner.value, target = planning.selectedPlan, serial = ++analysisEntrySerial;
@@ -707,13 +744,23 @@ const adjustmentSaved = computed(
 );
 const editingAdjustment = computed(() => planning.step === 3 && workspaceMode.value === 'adjust' && planning.adjustmentOpen && !adjustmentSaved.value);
 const planSaveState = computed(() => planning.adjustmentDirty || planning.adjustmentResult && !adjustmentSaved.value && !planning.selectedPlan ? '待保存：调整结果不会覆盖原始方案' : planning.selectedPlan ? `已保存版本 ${planning.selectedPlan.version}` : planning.currentSavedPlanId ? '本结果已有保存版本，请在历史版本中打开' : '当前规划结果尚未保存');
-async function switchWorkspaceMode(mode: 'manage' | 'view' | 'adjust' | 'save') {
+async function switchWorkspaceMode(mode: PlanningWorkspaceMode) {
   if (mode === workspaceMode.value) return true;
   const previous = workspaceMode.value, session = auth.generation;
   if (coveragePanel.value && !await coveragePanel.value.requestLeave()) return false;
   if (session !== auth.generation || auth.blocked || workspaceMode.value !== previous) return false;
   if (previous === 'adjust' && mode !== 'adjust') { planning.setAutomaticPreview(false); planning.adjustmentOpen = false; }
   workspaceMode.value = mode; return true;
+}
+async function openCoverageWorkspace() {
+  if (coverageEntryReason.value) return;
+  const target = planning.selectedPlan;
+  if (planning.step === 2) await changePlanningStep(3);
+  if (planning.step !== 3 || planning.selectedPlan !== target || coverageEntryReason.value) return;
+  if (await switchWorkspaceMode('coverage')) {
+    await nextTick();
+    coveragePanel.value?.focusActions?.();
+  }
 }
 async function returnToManagement() { await switchWorkspaceMode('manage'); }
 async function discardAdjustmentWorkspace() {
@@ -783,8 +830,10 @@ const workflowHint = computed(() =>
     ? planning.result
       ? '先查看约束结论和三项指标，再按需查看分项；满意后进入下一步保存或调整。'
       : '等待规划结果；可查看阶段进度，异常时按提示恢复。'
-    : editingAdjustment.value
-      ? planning.adjustmentStatus
+    : workspaceMode.value === 'coverage'
+      ? '为当前保存版本读取已有覆盖或发起计算。'
+      : editingAdjustment.value
+        ? planning.adjustmentStatus
       : planning.sourceChanged
         ? '来源已变化，当前内容仅供回看；如需新方案，请返回任务输入核对条件后重新规划。'
         : planning.selectedPlan?.state === 'REFERENCE'
@@ -967,6 +1016,8 @@ const mapHandlers = computed(() => {
 // 内部同步定位参数不再次恢复作业，避免覆盖刚进入的调整草稿。
 // 按完整目标区分内部同步与外部定位，并合并同一目标的重复导航。
 let active = false;
+let stopResourceNotifications: (() => void) | undefined;
+const resourceRefreshRequested = ref(false);
 let restoring = false;
 const syncTargets = new Set<string>();
 let routeTicket = 0;
@@ -1165,8 +1216,16 @@ async function opened() {
   planning.start();
   void syncUrl();
 }
+watch(() => [resourceRefreshRequested.value, task.busy, task.running, task.pendingSave,
+  task.referencesRefreshing, resources.refreshing, task.readable, planning.busy, planning.running, planning.pending], () => {
+  if (!active || !resourceRefreshRequested.value || !task.readable || task.busy || task.running || task.pendingSave
+    || task.referencesRefreshing || resources.refreshing || planning.busy || planning.running || planning.pending) return;
+  resourceRefreshRequested.value = false;
+  void (task.draft ? task.refreshResources() : resources.refresh());
+}, { flush: 'post' });
 onMounted(async () => {
   active = true;
+  stopResourceNotifications = onResourceCommit(() => { resourceRefreshRequested.value = true; });
   await resources.activate('planning');
   if (!active) return;
   await task.initialize('planning');
@@ -1197,6 +1256,7 @@ onBeforeUnmount(() => {
   historyOpenController?.abort();
   cancelAnalysisEntry();
   active = false;
+  stopResourceNotifications?.();
   routeTicket++;
   clearTimeout(viewportTimer);
   resources.stop();
@@ -1206,10 +1266,12 @@ onBeforeUnmount(() => {
 :global(.planning-decision .decision-message) {
   white-space: pre-line;
 }
-.analysis-entry p {
+.entry-reason {
   margin: 6px 0;
   color: var(--muted);
   font-size: var(--font-control);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .workflow-summary {
   padding: 10px 12px;

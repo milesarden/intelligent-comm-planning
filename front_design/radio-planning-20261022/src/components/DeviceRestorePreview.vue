@@ -1,8 +1,7 @@
 <template>
   <section v-if="preview" class="restore-preview" aria-label="参数恢复候选">
     <h3>参数恢复候选 · 尚未保存</h3>
-    <p class="identifier">来源 {{ preview.source_revision }} · 当前 {{ preview.base_revision }}</p>
-    <ul><li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li></ul>
+    <ul><li v-for="warning in preview.warnings" :key="warning">{{ uiVisibleText(warning) }}</li></ul>
     <dl><template v-for="change in preview.changes" :key="change.field">
       <dt>{{ labels[change.field] }}</dt><dd>{{ change.before ?? '未知' }} → {{ change.after }}</dd>
     </template></dl>
@@ -11,6 +10,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import type { RestoreProposal } from '../types/device-trace';
 defineProps<{ preview: RestoreProposal | null; editable: boolean; busy: boolean }>();
 defineEmits<{ apply: [value: RestoreProposal] }>();

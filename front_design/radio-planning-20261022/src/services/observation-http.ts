@@ -120,7 +120,7 @@ export function createObservationHttp(options: Options): ObservationServices {
       if (!query.datasetId || !query.datasetRevision) throw new ApiError('请选择精确观测版本', 'INVALID_OBSERVATION_QUERY');
       const suffix = includeDeviceStatusRef === undefined ? '' : '&include_device_status_ref=' + includeDeviceStatusRef;
       const blob = await bound<Blob>(`/datasets/${encodeURIComponent(query.datasetId)}/export?dataset_revision=${encodeURIComponent(query.datasetRevision)}${suffix}`, { method: 'GET', signal: query.signal }, 'blob');
-      if (!(blob instanceof Blob) || blob.size > 2 * 1024 * 1024) throw new ApiError('导出文件无效或超过2MiB', 'INVALID_OBSERVATION_RESPONSE');
+      if (!(blob instanceof Blob) || blob.size > 2 * 1024 * 1024) throw new ApiError('导出文件无效或超过2 MB', 'INVALID_OBSERVATION_RESPONSE');
       let file;
       try { file = decodeObservationImportFile(JSON.parse(await blob.text())); }
       catch { throw new ApiError('导出文件未通过完整校验', 'INVALID_OBSERVATION_RESPONSE'); }

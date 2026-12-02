@@ -17,7 +17,7 @@
           max="100"
           aria-label="规划任务进度"
         /><details :open="planning.running || !compact"
-          ><summary>阶段记录与作业详情</summary><p class="muted">作业编号：{{ planning.job.id }}</p>
+          ><summary>阶段记录与作业详情</summary>
           <ol class="phases"
             ><li
               v-for="phase in planning.job.phases"
@@ -30,7 +30,7 @@
             ></ol
           >
           <p v-if="planning.job.solutions && planning.job.outcome"
-            >作业整体结论：{{ planning.job.outcome.message }} · {{ planning.job.outcome.code }}</p
+            >作业整体结论：{{ uiVisibleText(planning.job.outcome.message) }}</p
           >
           <p v-if="planning.currentSolution">当前结果：{{ planning.currentSolution.label }}</p
           ><button
@@ -49,7 +49,7 @@
         ><p
           v-if="planning.job.error"
           class="notice warn"
-          >{{ planning.job.error }}</p
+          >{{ uiVisibleText(planning.job.error) }}</p
         >
         <p v-if="planning.job.cancelRequested" class="notice warn" role="status">取消请求已受理，正在等待计算停止；确认停止前不能重新提交。</p>
         <p v-if="planning.job.state === 'FAILED' && !planning.running && !planning.result" class="notice warn" role="status">本次规划已结束，未生成可用规划方案。请按失败原因检查约束后重新提交。</p>
@@ -58,11 +58,11 @@
           v-if="planning.currentOutcome && (!compact || planning.currentOutcome.code !== 0)"
           class="notice"
           :class="{ warn: planning.currentOutcome.code !== 0 }"
-          ><strong>{{ planning.currentOutcome.message }}</strong
+          ><strong>{{ uiVisibleText(planning.currentOutcome.message) }}</strong
           ><p
             v-for="(gap, i) in planning.currentOutcome.gap"
             :key="i"
-            >{{ gap.objectId }} / {{ gap.field }}：{{ gap.message }}</p
+            >{{ uiVisibleText(gap.objectId) }} / {{ gap.field }}：{{ uiVisibleText(gap.message) }}</p
           ><p
             v-for="s in planning.currentOutcome.suggestions"
             :key="s"
@@ -97,6 +97,7 @@
   ></section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 作业进度与业务建议直接展示服务端结果，不在页面推算。
 import { usePlanningApiStore } from '../stores/planning-api';
 import { useAuthStore } from '../stores/auth';

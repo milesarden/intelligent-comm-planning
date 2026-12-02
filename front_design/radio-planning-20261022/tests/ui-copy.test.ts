@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import ReadableData from '../src/components/ReadableData.vue';
-import { uiCode, uiEvidence, uiSource, uiStructured, uiText } from '../src/services/ui-copy';
+import { uiCode, uiEvidence, uiSource, uiStructured, uiText, uiVisibleText } from '../src/services/ui-copy';
 
 describe('正式界面中文展示与原始依据边界', () => {
   it('状态、方案、分类和干扰选项采用中文，未知扩展与缺失值不猜补', () => {
@@ -33,12 +33,24 @@ describe('正式界面中文展示与原始依据边界', () => {
     expect(uiText('现有 CONSTRUCTED 案例，ML 未启用；LINK_DOWN-01不改。')).toBe('现有 构造数据 案例，机器学习 未启用；LINK_DOWN-01不改。');
     expect(uiStructured('{broken json')).toBe('{broken json');
   });
-  it('可读摘要与完整原始依据同时存在，渲染不执行数据中的HTML或写回原对象', async () => {
-    const value = { kind: 'LINK', link_id: 'LK-1', level: 'SEVERE', reason: '<script>unsafe</script>' };
+  it('隐藏系统生成的编号和摘要，保留人员用于查询的设备、站点、链路及干扰源编号', () => {
+    const run = 'e15c4481-7688-47f1-9e23-57e5dce01867';
+    const hash = 'a368b29d2b0cd204e75b6e6cf720132ea5430fa9';
+    const name = '均衡规划任务';
+    expect(uiVisibleText(name + ' · PLAN-9480d5d682a84120b3e4414d8a9effa6')).toBe(name);
+    expect(uiVisibleText('PREVIEW-tsk-c5262351e572')).toBe('—');
+    expect(uiVisibleText('SPV-' + hash, '已关联采集源')).toBe('已关联采集源');
+    expect(uiVisibleText('observation-' + run, '短波示例频段')).toBe('短波示例频段');
+    expect(uiVisibleText('方案「丘陵（PLAN-9480d5d682a84120b3e4414d8a9effa6）」未找到。')).toBe('方案「丘陵」未找到。');
+    const businessText = 'DV-0027 / ND-0001 / IF-0002 / PL-DV-0001 / 20 MHz';
+    expect(uiVisibleText(businessText)).toBe(businessText);
+  });
+  it('依据使用可读字段，渲染不执行数据中的 HTML 或写回原对象', async () => {
+    const value = { kind: 'LINK', link_id: 'LK-1', planId: 'PLAN-9480d5d682a84120b3e4414d8a9effa6', level: 'SEVERE', reason: '<script>unsafe</script>' };
     const original = JSON.stringify(value);
     const html = await renderToString(createSSRApp({ render: () => h(ReadableData, { value }) }));
     expect(html).toContain('对象类型：链路'); expect(html).toContain('等级：严重');
-    expect(html).toMatch(/<summary[^>]*>原始依据<\/summary>/); expect(html).toContain('link_id');
+    expect(html).toContain('链路编号：LK-1'); expect(html).not.toContain(value.planId); expect(html).not.toContain('link_id');
     expect(html).toContain('&lt;script&gt;unsafe&lt;/script&gt;'); expect(html).not.toContain('<script>unsafe');
     expect(JSON.stringify(value)).toBe(original);
   });

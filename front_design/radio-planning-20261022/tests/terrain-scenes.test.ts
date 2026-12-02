@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { plainTerrainApiBase, terrainSceneUrl } from '../src/config/terrain-scenes';
+import { embeddedTerrainRedirect, embeddedTerrainSceneKey, plainTerrainApiBase, terrainSceneUrl } from '../src/config/terrain-scenes';
 import { coverageFilePath } from '../src/services/coverage-http';
 
 const origin = 'http://127.0.0.1:18480';
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
 });
 
@@ -15,6 +16,23 @@ describe('同源地形场景入口', () => {
     const plain = origin + '/scenes/plain/#/embed/spectrum?tab=spectrum-config';
     expect(terrainSceneUrl(original, 'plain')).toBe(plain);
     expect(terrainSceneUrl(plain, 'hills')).toBe(original);
+  });
+
+  it('嵌入页沿用有效的场景选择并保留页签，完整系统和首次打开的链接各自独立', () => {
+    const getItem = vi.fn((): string | null => null);
+    vi.stubGlobal('window', { localStorage: { getItem } });
+    const hills = origin + '/#/embed/resources?tab=ledger';
+    const plain = origin + '/scenes/plain/#/embed/resources?tab=ledger';
+    expect(embeddedTerrainRedirect(plain)).toBeUndefined();
+    getItem.mockReturnValue('plain');
+    expect(embeddedTerrainRedirect(hills)).toBe(plain);
+    expect(getItem).toHaveBeenLastCalledWith(embeddedTerrainSceneKey);
+    expect(embeddedTerrainRedirect(plain)).toBeUndefined();
+    expect(embeddedTerrainRedirect(origin + '/#/resources?tab=ledger')).toBeUndefined();
+    getItem.mockReturnValue('hills');
+    expect(embeddedTerrainRedirect(plain)).toBe(hills);
+    getItem.mockReturnValue('invalid');
+    expect(embeddedTerrainRedirect(plain)).toBeUndefined();
   });
 
   it('保留完整版规划入口，清除属于原场景的任务、方案和作业编号', () => {

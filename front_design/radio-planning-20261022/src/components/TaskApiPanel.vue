@@ -32,8 +32,7 @@
       <details class="task-meta"
         ><summary>任务详情与版本</summary
         ><p class="meta"
-          >{{ task.taskId }}<br />输入版本：{{ task.saved?.inputVersion ?? '尚未保存'
-          }}<br />资源版本：{{ task.resourceRevision || '尚未读取' }}</p
+          >{{ task.saved ? '保存时间：' + task.saved.updatedAt : '任务尚未保存' }}<br />{{ task.resourceRevision ? '已关联地形场景资源' : '尚未读取场景资源' }}</p
         ><button
           class="text-link"
           :disabled="!task.editable || resources.refreshing"
@@ -50,7 +49,7 @@
         v-if="task.error"
         class="notice warn"
         role="alert"
-        >{{ task.error
+        >{{ uiVisibleText(task.error)
         }}<button
           v-if="task.pendingSave"
           class="btn small"
@@ -60,13 +59,13 @@
       ><p
         v-if="task.notice"
         class="notice"
-        >{{ task.notice }}</p
+        >{{ uiVisibleText(task.notice) }}</p
       >
       <p
         v-for="(issue, i) in task.context === 'planning' ? [] : task.issues"
         :key="i"
         class="notice warn"
-        >{{ issue.objectId }} / {{ issue.field }}：{{ issue.message }}</p
+        >{{ uiVisibleText(issue.objectId) }} / {{ issue.field }}：{{ uiVisibleText(issue.message) }}</p
       >
       <p
         v-if="task.loading"
@@ -110,7 +109,7 @@
         v-if="locationNotice"
         class="notice warn"
         role="status"
-        >{{ locationNotice }}</p
+        >{{ uiVisibleText(locationNotice) }}</p
       >
       <slot name="feedback" />
       <span role="status">{{
@@ -134,6 +133,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 任务入口不感知数据源，资源刷新只更新已保存引用。
 import { ref } from 'vue';
 withDefaults(defineProps<{ compactQuickStart?: boolean }>(), { compactQuickStart: false });

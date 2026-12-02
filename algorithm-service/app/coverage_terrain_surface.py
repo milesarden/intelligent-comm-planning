@@ -1,4 +1,4 @@
-"""局地DEM覆盖预览：公里级预算与稀疏剖面，不替代精细传播或实测。
+"""局地 DEM 覆盖预测。短波保留近似预算，超短波逐格计算地形损耗。
 
 短波地波叠加单刃遮挡近似；天波保持电离层假设，仅检查收发端低仰角遮挡。
 天波能够越山时不强行造山影。仅输出真实DEM范围内的格面，不把远域环带变形。
@@ -9,6 +9,7 @@ from . import coverage_field_surface as legacy
 from .coverage_field_surface import field_strength, signal_values
 
 VERSION = "V01-6"
+PROFILE_REVISION = "p1812-profile-100m-v1"
 PROFILE_SEGMENTS = 16
 
 
@@ -61,9 +62,9 @@ def vuhf_surface(terrain, item, options, check, limit):
         return result
     check()
     radio, frequency = item["radio_parameters"], item["frequency"]
-    sample_lon = lon + dx * min(0.25, radius / (2 * cell))
-    loss, los, clearance, distance = vuhf_path_loss(terrain, (lon, lat), (sample_lon, lat),
-        frequency, radio["height"], options["rx_height_m"])
+    sample_lon = lon + dx * min(0.1, 100.0 / cell)
+    loss, los, clearance, _ = vuhf_path_loss(terrain, (lon, lat), (sample_lon, lat),
+        frequency, radio["height"], options["rx_height_m"], coverage_profile=True)
     values = dict(gx=0, gy=0, los=los, clearance_m=clearance,
         **signal_values(radio, loss, frequency, "数据", options["margin_min_db"]))
     result["cells"].append(values)
@@ -145,7 +146,9 @@ def hf_surface(terrain, item, options, check, circle, limit=250000):
 
 
 def metadata():
+    from propagation import COVERAGE_PROFILE_MAX_PTS, COVERAGE_PROFILE_SPACING_M
     result = legacy.metadata()
-    result.update(hf_geometry="P368_P533_LOCAL_TERRAIN_GRID",
+    result.update(profile_revision=PROFILE_REVISION, vuhf_profile_spacing_m=COVERAGE_PROFILE_SPACING_M,
+                  vuhf_profile_max_segments=COVERAGE_PROFILE_MAX_PTS, hf_geometry="P368_P533_LOCAL_TERRAIN_GRID",
                   grading_note="预测场强；HF局地DEM稀疏剖面遮挡近似，VUHF逐格地形预算；10/20dB为显示分级，非实测")
     return result

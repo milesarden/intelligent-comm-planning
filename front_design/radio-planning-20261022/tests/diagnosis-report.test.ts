@@ -80,7 +80,7 @@ describe('诊断报告三格式', () => {
   });
   it('统一模型保留缺失值、人工研判和历史来源，不把 null 变成 0', async () => {
     const record = await sample(); const serialized = JSON.stringify(diagnosisReportSections(record));
-    expect(serialized).toContain('52.0%'); expect(serialized).toContain('需要'); expect(serialized).toContain('未提供'); expect(serialized).toContain('CHECK-NETWORK');
+    expect(serialized).toContain('52.0%'); expect(serialized).toContain('需要'); expect(serialized).toContain('未提供'); expect(serialized).toContain(record.network.name); expect(serialized).not.toContain(record.network.id);
     const legacy = await createMockService(() => new TestStorage()).getDiagnosisReport('DG-HW');
     expect(JSON.stringify(diagnosisReportSections(legacy))).toContain('不按清单自行补算');
   });
@@ -94,7 +94,7 @@ describe('诊断报告三格式', () => {
     // 固定结构验证样本，不读取工作区残留的渲染图片。
     const figurePng = samplePng;
     const file = await createDiagnosisExport(record,'docx',{figurePng,exportedAt:'2026-10-03T10:00:00Z'}); const zip = await JSZip.loadAsync(file.bytes); const xml = await zip.file('word/document.xml')!.async('string');
-    expect(xml).toContain(record.name); expect(xml).toContain('CHECK-NETWORK'); expect(xml).toContain('w:tblHeader'); expect(xml).toContain('需要'); expect(Object.keys(zip.files).some(name => name.startsWith('word/media/'))).toBe(true);
+    expect(xml).toContain(record.name); expect(xml).toContain(record.network.name); expect(xml).not.toContain(record.network.id); expect(xml).toContain('w:tblHeader'); expect(xml).toContain('需要'); expect(Object.keys(zip.files).some(name => name.startsWith('word/media/'))).toBe(true);
     if (outputDir) {
       await mkdir(outputDir,{recursive:true}); await writeFile(outputDir+'/diagnosis-report.docx',file.bytes); await writeFile(outputDir+'/figure.svg',diagnosisFigureSvg(record),'utf8');
     }
@@ -115,7 +115,7 @@ describe('诊断报告三格式', () => {
   });
   it('图中全部文本转义，不把场景名称当成 SVG 指令', async () => {
     const record = await sample(); record.name = '<script>&测试'; const svg = diagnosisFigureSvg(record);
-    expect(svg).toContain('&lt;script&gt;&amp;测试'); expect(svg).not.toContain('<script>'); expect(svg).toContain('LINK-A'); expect(svg).toContain('CHECK-NETWORK');
+    expect(svg).toContain('&lt;script&gt;&amp;测试'); expect(svg).not.toContain('<script>'); expect(svg).toContain('LINK-A'); expect(svg).toContain(record.network.name); expect(svg).not.toContain(record.network.id);
   });
 });
 
@@ -126,10 +126,38 @@ it('抗干扰报告保留分析来源及部署坐标，示意图按新点位定�
   const task=await s.diagnosis.submitDiagnosis({baseRevision:saved.revision,requestId:'diagnose',scenarioVersionId:saved.scenarios[0].versions[0].id,demo:'normal'});s.advance();
   const record=await s.diagnosis.getDiagnosisReport(task.view.run.id);
   const sections=JSON.stringify(diagnosisReportSections(record));
-  expect(sections).toContain(run.view.run.analysisId);expect(sections).toContain('114.31, 37.26');
+  expect(sections).toContain('干扰源08'); expect(sections).not.toContain(run.view.run.analysisId); expect(sections).toContain('114.31, 37.26');
   const original=structuredClone(record);delete original.network.workflow!.configuration.deployment.find(row=>row.stationId==='ND-0004')!.plannedCoordinate;
   expect(diagnosisFigureSvg(record)).not.toBe(diagnosisFigureSvg(original));
   const file=await createDiagnosisExport(record,'json');
   expect(JSON.parse(new TextDecoder().decode(file.bytes)).network).toEqual(plan);
   if(outputDir){await mkdir(outputDir,{recursive:true});await writeFile(outputDir+'/interference-diagnosis.json',file.bytes);await writeFile(outputDir+'/interference-diagnosis.svg',diagnosisFigureSvg(record),'utf8');}
+});
+
+it('HTML 报告复用冻结数据并转义用户文本', async () => {
+  const record = await sample();
+  record.name = '<script>unsafe</script>';
+  const exported = await createDiagnosisExport(record, 'html');
+  const html = new TextDecoder().decode(exported.bytes);
+  expect(exported.mime).toContain('text/html');
+  expect(html).toContain('&lt;script&gt;unsafe&lt;/script&gt;');
+  expect(html).not.toContain('<script>unsafe</script>');
+  expect(html).toContain('影响统计');
+  expect(html).toContain('<svg');
+});
+
+it('取消另存为不回落默认下载，受限的嵌入环境才使用浏览器下载', async () => {
+  const { chooseDiagnosisSave } = await import('../src/services/file-download');
+  const picker = vi.fn()
+    .mockRejectedValueOnce(new DOMException('取消', 'AbortError'))
+    .mockRejectedValueOnce(new DOMException('嵌入限制', 'SecurityError'));
+  vi.stubGlobal('window', { showSaveFilePicker: picker });
+  try {
+    const first = chooseDiagnosisSave('pdf', '方案报告');
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: '方案报告.pdf' }));
+    await expect(first).resolves.toBeNull();
+    await expect(chooseDiagnosisSave('html', '方案报告')).resolves.toBe('browser');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

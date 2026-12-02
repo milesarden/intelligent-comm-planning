@@ -151,18 +151,19 @@ class FaultEngine:
                 raise FaultInputError("faults[%d] 应为对象" % index)
             kind, obj = fault.get("fault_type"), fault.get("object_type")
             if require_fault_type and (not isinstance(kind, str) or kind not in FAULT_TYPES):
-                raise FaultInputError("未知故障类型 %r" % kind, code=1003, detail={"index": index})
+                raise FaultInputError("未知故障类型 %r" % kind, code=1003, detail={"index": index, "field": "fault_type"})
             if not require_fault_type and kind is not None:
                 raise FaultInputError("观测诊断输入不应包含 fault_type", detail={"index": index})
             if not isinstance(obj, str) or obj not in {"NODE", "DEVICE", "LINK"}:
-                raise FaultInputError("未知故障对象类型 %r" % obj, code=1003, detail={"index": index})
+                raise FaultInputError("未知故障对象类型 %r" % obj, code=1003, detail={"index": index, "field": "object_type"})
             if require_fault_type and obj not in ALLOWED_OBJECTS[kind]:
                 raise FaultInputError("故障类型 %s 不适用于 %s" % (kind, obj), 3003,
-                                      {"index": index, "fault_type": kind, "object_type": obj})
+                                      {"index": index, "field": "fault_type", "fault_type": kind, "object_type": obj})
             entities = {"NODE": self.nodes, "DEVICE": self.devices, "LINK": self.links}[obj]
             if fault.get("object_id") not in entities:
                 raise FaultInputError("故障对象 %r 不存在" % fault.get("object_id"), 1002,
-                                      {"index": index})
+                                      {"index": index, "field": "object_id", "available_count": len(entities),
+                                       "example_ids": sorted(entities)[:5]})
             symptoms = fault.get("symptom_ids") or []
             if not isinstance(symptoms, list) or not all(isinstance(s, str) for s in symptoms):
                 raise FaultInputError("faults[%d].symptom_ids 应为字符串列表" % index)
@@ -176,8 +177,8 @@ class FaultEngine:
             if bad:
                 if any(sid.startswith("KGV-") for sid in bad):
                     raise FaultInputError("知识现象目录已更新，请重新加载故障诊断并重新选择新增现象", 1203,
-                                          {"index": index, "symptom_ids": sorted(bad)})
-                raise FaultInputError("未知故障现象 %s" % sorted(bad), 1002, {"index": index})
+                                          {"index": index, "field": "symptom_ids", "symptom_ids": sorted(bad)})
+                raise FaultInputError("未知故障现象 %s" % sorted(bad), 1002, {"index": index, "field": "symptom_ids"})
         return {"valid": True, "fault_count": len(faults)}
 
     def _context(self, fault):

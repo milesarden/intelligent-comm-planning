@@ -19,7 +19,7 @@
             :key="plan.id"
             :value="plan.id"
             :disabled="!plan.canCreate"
-            >{{ plan.name }} · {{ plan.taskId }} · {{ plan.id }}</option
+            >{{ plan.name }} · {{ plan.version }}</option
           >
         </select></label
       >
@@ -34,13 +34,13 @@
         v-for="plan in plans.filter((item) => !item.canCreate)"
         :key="plan.id"
         ><strong>{{ plan.name }}</strong
-        ><p>{{ plan.unavailableReason }}</p></article
+        ><p>{{ uiVisibleText(plan.unavailableReason) }}</p></article
       >
       <p
         v-if="error"
         class="error"
         role="alert"
-        >{{ error }}</p
+        >{{ uiVisibleText(error) }}</p
       >
     </div>
     <template #footer
@@ -59,6 +59,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import type { DiagnosisPlanOption } from '../types/diagnosis';

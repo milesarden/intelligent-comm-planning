@@ -28,6 +28,7 @@ export const router = createRouter({
       meta: { embedded: true },
       children: [
         { path: '', redirect: '/embed/situation' },
+        { path: 'gis-situation', redirect: '/embed/situation' },
         ...embeddedModules.map(module => ({
           path: module.id,
           name: 'embed-' + module.id,
@@ -103,6 +104,7 @@ router.beforeEach(async(to,from)=>{
   if (modulePath(to.path) === '/situation' && Object.keys(to.query).length && safeReturnPath(to.fullPath))
     return { path: isEmbeddedPath(to.path) ? '/embed/gis-workbench' : '/gis-workbench', query: to.query, replace: true };
   const auth=useAuthStore();
+  if(auth.sceneRedirecting)return false;
   if(!auth.bypassLeave)await auth.check();
   // HTTP 共享会话换号时留在原页处理现场，不自动跳转并接纳新账号。
   if(auth.sessionReplaced&&from.path!=='/login'&&!auth.bypassLeave)return false;

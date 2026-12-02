@@ -37,7 +37,7 @@
           v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentConstraints.' + key)"
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.' + key) }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.' + key)) }}</small
         ></label
       >
       <fieldset
@@ -58,7 +58,7 @@
           v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentConstraints.elevationRangeM')"
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.elevationRangeM') }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.elevationRangeM')) }}</small
         ></fieldset
       >
       <label
@@ -74,7 +74,7 @@
           v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentConstraints.allowedLandcover')"
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.allowedLandcover') }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.allowedLandcover')) }}</small
         ></label
       >
       <fieldset
@@ -111,7 +111,7 @@
           "
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.losRequiredNodeIds') }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.losRequiredNodeIds')) }}</small
         >
       </fieldset>
       <fieldset
@@ -154,7 +154,7 @@
           v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentConstraints.forcedInclude')"
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.forcedInclude') }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.forcedInclude')) }}</small
         >
       </fieldset>
       <fieldset
@@ -242,7 +242,7 @@
           "
           class="field-error"
           role="alert"
-          >{{ fieldIssueMessage(issues, 'deploymentConstraints.forcedExcludePolygons') }}</small
+          >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentConstraints.forcedExcludePolygons')) }}</small
         >
       </fieldset>
     </template>
@@ -256,12 +256,12 @@
       class="field-error"
       role="alert"
       >{{
-        issues
+        uiVisibleText(issues
           .filter((issue) =>
             ['deploymentConstraints', 'deploymentConstraints.shape'].includes(issue.field),
           )
           .map((issue) => issue.message)
-          .join('；')
+          .join('；'))
       }}</p
     >
     <ul
@@ -271,12 +271,13 @@
       ><li
         v-for="issue in issues"
         :key="issue.field"
-        >{{ issue.message }}</li
+        >{{ uiVisibleText(issue.message) }}</li
       ></ul
     >
   </fieldset>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import type { DeploymentConstraints } from '../types/deployment-constraints';
 import { fieldIssueMessage, fieldIssues } from '../services/planning-issue-display';

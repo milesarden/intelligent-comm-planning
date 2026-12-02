@@ -166,7 +166,7 @@
                   <strong>{{ row.station.name }}</strong
                   ><small
                     >{{ row.station.id
-                    }}<span>{{
+                    }} · <span>{{
                       stationEquipmentLabel(resources, row.station.id) ||
                       row.station.classes.join(' / ')
                     }}</span></small
@@ -231,7 +231,7 @@
                 {{ linkStates[row.link.state] }}</strong
               >
               <span>{{ row.endpointLabel }}</span
-              ><small v-if="row.reason">{{ row.reason }}</small>
+              ><small v-if="row.reason">{{ uiVisibleText(row.reason) }}</small>
             </button>
             <div
               v-if="tree.linkRows.length > 10"
@@ -287,7 +287,7 @@
               ><small>{{
                 row.link.assessmentState === 'PENDING' ? '待评估' : '外部参考 · 非当前评估'
               }}</small>
-              <small v-if="row.reason">{{ row.reason }}</small>
+              <small v-if="row.reason">{{ uiVisibleText(row.reason) }}</small>
             </button>
             <div
               v-if="tree.candidateRows.length > 10"
@@ -339,7 +339,7 @@
             <button
               v-for="source in directoryInterferences"
               :key="source.id"
-              class="station-item"
+              class="station-item interference-item"
               :class="{ selected: selectedInterferenceId === source.id }"
               @click="emit('selectInterference', source.id)"
               ><i class="pi pi-bolt" />
@@ -363,6 +363,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import type { GisResourceFilter, GisResourceTree } from '../services/gis-resource-tree';
 import type { GisResourceIndex, GisDeviceReference } from '../types/gis-workspace';
 import { resourceOrigins } from '../config/resource-options';
@@ -728,17 +729,22 @@ const linkStates = { EXCELLENT: '优', GOOD: '良好', WARNING: '告警', FAULT:
 .station-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
 }
+.interference-item { padding-block: 6px; }
+.interference-item .station-copy { justify-content: space-between; }
+.interference-item small { white-space: nowrap; }
 .station-copy strong {
-  display: block;
   font-size: var(--font-body, 15px);
-  margin-bottom: 7px;
 }
 .station-copy small {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  justify-content: space-between;
+  column-gap: 5px;
   font-size: var(--font-caption, 12px);
 }
 .station-copy small span {

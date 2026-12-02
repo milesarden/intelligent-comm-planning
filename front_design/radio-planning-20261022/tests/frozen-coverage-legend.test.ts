@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { gisExampleFrame } from '../src/composables/useGisSituation';
+import exampleCache from '../src/config/gis-situation-coverage.json';
 import { frozenCoverageLegend } from '../src/services/frozen-coverage-legend';
-import type { FrozenCoverageOverlay } from '../src/types/frozen-coverage';
+import type { FrozenCoverageCache, FrozenCoverageOverlay } from '../src/types/frozen-coverage';
 
 function example(): FrozenCoverageOverlay {
-  const frame = gisExampleFrame(), cache = structuredClone(frame.coverage!);
+  const cache = structuredClone(exampleCache as unknown as FrozenCoverageCache);
   return { anchor: cache.anchor, result: cache.result!, deviceId: 'EXAMPLE-ND-0036-VUHF', display: 'field',
     bandwidthSelection: { selectionId: cache.bandwidth_selection_id!, selectionHash: cache.bandwidth_selection_hash! } };
 }

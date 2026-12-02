@@ -6,7 +6,7 @@
     :style="{ width: '520px', maxWidth: '95vw' }"
     @update:visible="!$event && answer('cancel')"
   >
-    <p class="decision-message">{{ request?.message }}</p>
+    <p class="decision-message">{{ uiVisibleText(request?.message) }}</p>
     <template #footer>
       <div class="decision-actions">
         <button
@@ -34,6 +34,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import Dialog from 'primevue/dialog';
 import { computed } from 'vue';
 import type { Decision, DecisionRequest } from '../types/resource-edit';

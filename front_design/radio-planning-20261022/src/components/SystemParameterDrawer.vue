@@ -38,13 +38,13 @@
       {{ store.parameterForm?.appliesTo }}。WGS84 / EPSG:4326 保持只读。</p
     ><p v-if="localApplication" class="notice" role="status"
       >本标签状态：{{ localApplication.applied ? '本标签已应用' : '本标签未应用' }}。
-      <template v-if="localApplication.snapshot">运行快照：{{ localApplication.snapshot.epoch }} / {{ localApplication.snapshot.revision }}，实际值 {{ localApplication.value }} {{ store.parameterForm?.unit }}。</template>
+      <template v-if="localApplication.snapshot">运行快照：{{ localApplication.snapshot.revision.replace(/^SYS-/, '第') }} 版，实际值 {{ localApplication.value }} {{ store.parameterForm?.unit }}。</template>
       <template v-else>当前无可核实的运行参数快照。</template>
       不代表其他标签的应用状态。</p
     ><p
       v-if="store.error"
       role="alert"
-      >{{ store.error }}</p
+      >{{ uiVisibleText(store.error) }}</p
     >
     <template #footer
       ><button
@@ -62,6 +62,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useSystemStore } from '../stores/system';
 import { useRuntimeParametersStore } from '../stores/runtime-parameters';

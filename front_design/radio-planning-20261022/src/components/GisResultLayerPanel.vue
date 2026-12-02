@@ -26,30 +26,24 @@
         >
         <span class="layer-opacity-value">透明度 {{ Math.round(row.opacity * 100) }}%</span>
       </div>
-      <input
-        class="layer-opacity"
-        type="range"
-        min="0"
-        max="1"
-        step="0.1"
-        :value="row.opacity"
+      <AppRangeSlider
+        :label="`${row.label}透明度`"
+        :model-value="row.opacity"
         :disabled="!row.available"
-        :aria-label="`${row.label}透明度`"
-        @input="
-          row.available &&
-          emit('change', row.id, { opacity: Number(($event.target as HTMLInputElement).value) })
-        "
+        @update:model-value="row.available && emit('change', row.id, { opacity: $event })"
       />
       <p
         v-if="row.reason"
         class="layer-reason"
         role="status"
-        >{{ row.reason }}</p
+        >{{ uiVisibleText(row.reason) }}</p
       >
     </div>
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppRangeSlider from "./AppRangeSlider.vue";
 import type {
   GisResultLayerId,
   GisResultLayerRow,

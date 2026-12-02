@@ -61,7 +61,7 @@ export async function parseTaskImport(request:TaskImportRequest,resources:Resour
 }
 // HTTP 预检需要实际行号；旧 Mock 对外返回结构保持原样。
 export async function parseTaskFileInput(request:TaskImportRequest,resources?:ResourcesData,tasks?:TaskWorkspace):Promise<TaskImportPreview & {sourceRows:Record<string,number>;taskRow:number} >{
-  if(!Array.isArray(request.files)||!request.files.length||request.files.length>2||request.files.some(f=>!f||!(f.bytes instanceof Uint8Array)||!f.bytes.length||f.bytes.length>TASK_MAX_FILE_BYTES))throw new ApiError('请选择一个 XLSX 或配套两个 CSV，单文件最多 5 MiB','IMPORT_LIMIT');
+  if(!Array.isArray(request.files)||!request.files.length||request.files.length>2||request.files.some(f=>!f||!(f.bytes instanceof Uint8Array)||!f.bytes.length||f.bytes.length>TASK_MAX_FILE_BYTES))throw new ApiError('请选择一个 XLSX 或配套两个 CSV，单文件最多 5 MB','IMPORT_LIMIT');
   const tables=new Map<Kind,{headers:string[];rows:{row:number;values:string[]}[]}>();
   const issues:TaskImportIssue[]=[],notes:string[]=[];
   const add=(sheet:string,row:number,field:string,message:string)=>issues.push({sheet,row,field,objectId:sheet,message});

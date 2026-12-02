@@ -43,7 +43,7 @@ def _files(request: TaskFilePreviewRequest) -> list[tuple[str, bytes]]:
         except (ValueError, binascii.Error) as exc:
             raise task_input_service.TaskInputError(1001, "任务文件编码无效", 422) from exc
         if not data or len(data) > MAX_FILE_BYTES:
-            raise task_input_service.TaskInputError(1001, "任务单文件应为1字节至5 MiB", 422)
+            raise task_input_service.TaskInputError(1001, "任务单文件应为1字节至5 MB", 422)
         result.append((file.name, data))
     return result
 

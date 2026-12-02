@@ -28,12 +28,13 @@
         <td>{{ row.device.frequencyKhz ?? '未提供' }}</td><td>{{ row.device.txPowerDbm ?? '未提供' }}</td>
         <td><StatusBadge v-if="row.status?.status" :status="row.status.status" /><span v-else>未知</span></td>
         <td>{{ row.status?.alert === true ? '有告警标记' : row.status?.alert === false ? '无告警标记' : '未知' }}</td><td>{{ row.status?.observedAt ?? '未知' }}</td>
-        <td>{{ row.status?.unknownReasons.join('；') || (row.status ? '冻结状态' : '未选择或未读取同版状态快照') }}<small>{{ row.status?.ref?.snapshotId }} · {{ row.status?.ref?.snapshotRevision }}</small></td>
+        <td>{{ uiVisibleText(row.status?.unknownReasons.join('；') || (row.status ? '冻结状态' : '未选择或未读取同版状态快照')) }}</td>
       </tr><tr v-if="!rows.length"><td colspan="7">没有匹配的设备</td></tr>
     </tbody></table></div>
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref } from 'vue';
 import StatusBadge from './StatusBadge.vue';
 import type { MonitoringNetwork, NetworkObservationFrame } from '../types/monitoring';

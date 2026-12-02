@@ -1,7 +1,7 @@
 <template>
   <AppDrawer :visible="visible" :title="mode === 'ADD' ? '新增构造频点' : '编辑构造频点'" @update:visible="!$event && emit('close')">
     <p class="notice">人工构造，非正式频率授权</p>
-    <p v-if="error || localError" role="alert" class="error">{{ localError || error }}</p>
+    <p v-if="error || localError" role="alert" class="error">{{ uiVisibleText(localError || error) }}</p>
     <form class="frequency-edit" @submit.prevent="submit">
       <fieldset :disabled="busy || !editable">
         <label>频点编号<input v-model="form.freqId" maxlength="120" :disabled="mode === 'PATCH'" aria-label="构造频点编号" required /></label>
@@ -20,6 +20,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { reactive, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import type { FrequencyAction, FrequencyNewItem, FrequencyPatchFields, FrequencyResourceItem } from '../types/frequency-resource';

@@ -33,14 +33,23 @@ export function useGisDeviceDisplay(context: () => DeviceDisplayContext) {
   const catalog = computed(() => mapInput.value ?? (resources.value ? gisDevicePoints(resources.value) : { points: [], missingCount: 0 }));
   // 与地图共用资源上下文：编辑态是已应用草稿，未应用的表单输入不参与。
   const frequencySources = computed(() => new Map(catalog.value.points.map(point => [point.id, point])));
-  const points = computed(() => {
+  const visibleBands = computed(() => GIS_DEVICE_TYPES.filter(type => settings.value[type].visible).join(','));
+  const geometryPoints = computed(() => {
     if (!available.value) return [];
     const ids = deviceKey.value === undefined ? null : new Set(deviceKey.value.split('\0'));
-    return visibleGisDevices(catalog.value.points, stationKey.value.split('\0'), settings.value, state.value)
+    const bands = visibleBands.value.split(',');
+    const geometrySettings = {
+      HF: { visible: bands.includes('HF'), opacity: 1 },
+      VUHF: { visible: bands.includes('VUHF'), opacity: 1 },
+    };
+    return visibleGisDevices(catalog.value.points, stationKey.value.split('\0'), geometrySettings, state.value)
       .filter(row => (!ids || ids.has(row.id)) && matchesDeviceFrequency(frequencySources.value.get(row.id)!, frequency.value));
   });
+  const hfShown = computed(() => settings.value.HF.opacity > 0);
+  const vuhfShown = computed(() => settings.value.VUHF.opacity > 0);
+  const points = computed(() => geometryPoints.value.filter(row => row.deviceClass === 'HF' ? hfShown.value : vuhfShown.value));
   const frame = computed<GisDeviceMapFrame | undefined>(() => available.value ? {
-    points: points.value, settings: settings.value, version: version.value, selectedDeviceId: context().selectedDeviceId,
+    points: geometryPoints.value, settings: settings.value, version: version.value, selectedDeviceId: context().selectedDeviceId,
   } : undefined);
   const members = computed(() => sortGisDevices(points.value.filter(row => clusterIds.value.includes(row.id))));
   const hiddenSelection = computed(() => available.value && !!context().selectedDeviceId

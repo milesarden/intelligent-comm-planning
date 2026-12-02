@@ -11,6 +11,7 @@ import type { DiagnosisCapabilities, DiagnosisDataOrigin } from '../types/diagno
 import type { Decision, DecisionRequest } from '../types/resource-edit';
 import type { DiagnosisDemo, DiagnosisDraft, DiagnosisImportPreview, DiagnosisIssue, DiagnosisLoaded, DiagnosisPreset, DiagnosisRecord, DiagnosisRunView, DiagnosisScenarioVersion, DiagnosisSources, DiagnosisWorkspace, FaultInput, ReportFormat } from '../types/diagnosis';
 import { DIAGNOSIS_POLL_MS, DIAGNOSIS_MAX_FILE_BYTES } from '../config/demo';
+import { chooseDiagnosisSave, writeChosenFile } from '../services/file-download';
 import { createDiagnosisExport, downloadDiagnosisFile } from '../reports/diagnosis-export';
 import { assertDiagnosisReportIdentity } from '../services/diagnosis-http-validation';
 import { useAuthStore } from './auth';
@@ -411,7 +412,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     // 一旦开始读取新文件，旧文件的预检资格失效，失败后不能误提交旧内容。
     importPreview.value = null;
     // 文件读取和生成都跨异步边界，旧账号的数据不能进入新会话。
-    try { if (file.size > DIAGNOSIS_MAX_FILE_BYTES) throw new ApiError('单文件最多 5 MiB','IMPORT_LIMIT');const bytes=new Uint8Array(await file.arrayBuffer());if(session!==auth.generation||!auth.can('diagnosis.scenario'))return;const next=await previewService.previewDiagnosisImport({name:file.name,bytes},planId);if(session===auth.generation)importPreview.value=next; }
+    try { if (file.size > DIAGNOSIS_MAX_FILE_BYTES) throw new ApiError('单文件最多 5 MB','IMPORT_LIMIT');const bytes=new Uint8Array(await file.arrayBuffer());if(session!==auth.generation||!auth.can('diagnosis.scenario'))return;const next=await previewService.previewDiagnosisImport({name:file.name,bytes},planId);if(session===auth.generation)importPreview.value=next; }
     catch (reason) { if(session===auth.generation)importError.value=reason instanceof Error ? reason.message : '场景导入预检失败'; } finally { if(serial===importSerial)importing.value = false; }
   }
   async function commitImport() {
@@ -428,25 +429,33 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     }
     catch (reason) { if(current())importError.value=reason instanceof Error ? reason.message : '场景导入失败'; return false; } finally { if(ownsBusy())busy.value = false; }
   }
-  async function download(format: ReportFormat | 'xlsx' | 'png',filters = '') {
+  async function download(format: ReportFormat | 'html' | 'xlsx' | 'png',filters = '') {
     if (!auth.can('diagnosis.export') || !record.value || exporting.value) return;
     const impact=format==='xlsx'||format==='png',id=record.value.id,session=auth.generation,serial=++exportSerial;
     const frozenReport=clone(record.value);
     const stillSelected=()=>session===auth.generation&&serial===exportSerial&&record.value?.id===id;
     exporting.value=true;exportTarget.value=impact?'impact':'report';
     if(impact)impactExportError.value='';else exportError.value='';
-    if(notice.value==='文件已生成并发起下载')notice.value='';
+    notice.value='';
     try {
+      const target = await chooseDiagnosisSave(format, frozenReport.name + (impact ? ' 影响' : ' 诊断报告'));
+      if (!target || !stillSelected() || !auth.can('diagnosis.export')) return;
       let file;
-      if(format==='pdf') {
+      if(format==='pdf' || format==='html') {
         // 重新授权读取完整报告；只允许同一冻结运行的图、表和结果一起导出。
         const authorized=await previewService.getDiagnosisReport(id);
         if(!stillSelected()||!auth.can('diagnosis.export'))return;
         assertDiagnosisReportIdentity(authorized,frozenReport);
-        file=await createDiagnosisExport(authorized,'pdf');
+        file=await createDiagnosisExport(authorized,format);
       } else file=impact ? await previewService.exportDiagnosisImpact(id,format as 'xlsx'|'png',filters) : await previewService.exportDiagnosisReport(id,format as ReportFormat);
       if(!(await auth.check())||!stillSelected()||!auth.can('diagnosis.export'))return;
-      downloadDiagnosisFile(file); notice.value = '文件已生成并发起下载';
+      if (target === 'browser') {
+        downloadDiagnosisFile(file);
+        notice.value = '已交给浏览器下载「' + file.name + '」。可在浏览器设置中开启「下载前询问保存位置」。';
+      } else {
+        await writeChosenFile(target, file);
+        if (stillSelected()) notice.value = '已保存「' + target.name + '」。';
+      }
     }
     catch (reason) { if(session===auth.generation&&serial===exportSerial&&record.value?.id===id){const message=reason instanceof Error ? reason.message : '诊断文件导出失败';if(impact)impactExportError.value=message;else exportError.value=message;} } finally { if(serial===exportSerial)exporting.value = false; }
   }

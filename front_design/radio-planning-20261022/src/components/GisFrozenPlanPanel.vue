@@ -38,7 +38,7 @@
       v-if="model.listError"
       role="alert"
       class="notice"
-      >{{ model.listError }}<span v-if="model.catalog"> · 当前保留上次目录，未更新</span></p
+      >{{ uiVisibleText(model.listError) }}<span v-if="model.catalog"> · 当前保留上次目录，未更新</span></p
     >
     <div class="catalog-table">
       <table
@@ -51,7 +51,7 @@
             :key="row.id"
           >
             <td
-              >{{ row.name }}<small>{{ row.id }} / {{ row.taskId }}</small></td
+              >{{ row.name }}</td
             >
             <td
               >{{ row.version }} · {{ labels[row.state]
@@ -100,13 +100,11 @@
       v-if="model.error"
       role="alert"
       class="notice"
-      >{{ model.error }}</p
+      >{{ uiVisibleText(model.error) }}</p
     >
     <template v-if="model.network">
       <div class="snapshot-heading toolbar"
-        ><strong>方案 {{ model.planVersion || '版本未提供' }} · {{ model.network.identity.plan_id }}</strong
-        ><span>所属任务：{{ model.network.identity.task_id }}</span
-        ><span>{{ model.network.identity.snapshot_id }}</span
+        ><strong>方案 {{ model.planVersion || '版本未提供' }}</strong
         ><span>算法预测</span
         ><span v-if="model.network.identity.source_changed">历史来源已变化</span
         ><button
@@ -119,7 +117,7 @@
         :data-snapshot-id="deviceStatus.anchor.snapshotId" :data-snapshot-revision="deviceStatus.anchor.snapshotRevision"
         :data-resource-revision="deviceStatus.anchor.resourceRevision" :data-network-snapshot-id="deviceStatus.networkSnapshotId"
         :data-applied-at="deviceStatus.appliedAt" :data-rendered-at="statusRender?.renderedAt ?? ''" :data-point-count="statusRender?.pointCount ?? 0">
-        设备状态叠加 · {{ deviceStatus.anchor.snapshotId }} · {{ deviceStatus.anchor.snapshotRevision }} · 资源 {{ deviceStatus.anchor.resourceRevision }}
+        已叠加冻结设备状态
         · {{ statusRender ? '地图绘制完成 ' + statusRender.renderedAt + ' · ' + statusRender.pointCount + ' 台' : '等待地图绘制完成' }}
       </p>
       <div v-show="!analysisMap" class="frozen-layout">
@@ -131,6 +129,7 @@
             :frozen-network="model.network"
             :frozen-device-status="deviceStatus"
             :planning-overlay="coverageOverlay"
+            :frozen-coverage="frozenCoverage"
             :show-coverage="showCoverage"
             :coverage-display="coverageDisplay"
             :terrain-basemap="basemap"
@@ -147,11 +146,20 @@
         </div>
         <aside class="frozen-details">
           <div class="coverage-controls">
-            <label><input v-model="showCoverage" type="checkbox" :disabled="!model.surface?.coverage" />覆盖结果</label>
-            <select v-model="coverageDisplay" class="input" aria-label="覆盖显示方式" :disabled="!model.surface?.coverage">
-              <option value="auto">自动</option><option value="raster">场强栅格</option><option value="contour">覆盖轮廓</option>
+            <label><input v-model="showCoverage" type="checkbox" :disabled="!model.surface?.coverage && !coverageCache?.result" />覆盖结果</label>
+            <template v-if="coverageCache?.result">
+              <label>覆盖设备<select v-model="coverageDevice">
+                <option v-for="device in coverageDevices" :key="device.device_id" :value="device.device_id">{{ device.device_id }} · {{ device.band }}</option>
+              </select></label>
+              <label>覆盖表达<select v-model="frozenDisplay">
+                <option value="field">预测场强热力</option><option value="strength">强 / 中 / 弱</option><option value="boundary">覆盖边界</option>
+              </select></label>
+            </template>
+            <select v-else v-model="coverageDisplay" class="input" aria-label="覆盖显示方式" :disabled="!model.surface?.coverage">
+              <option value="auto">自动</option><option value="raster">历史栅格</option><option value="contour">覆盖轮廓</option>
             </select>
-            <span v-if="model.surface?.coverage_notice" class="muted">{{ model.surface.coverage_notice }}</span>
+            <p v-if="coverageNotice" role="status">{{ coverageNotice }}</p>
+            <span v-if="model.surface?.coverage_notice" class="muted">{{ uiVisibleText(model.surface.coverage_notice) }}</span>
           </div>
           <div class="toolbar"
             ><strong
@@ -193,7 +201,7 @@
           ><p
             v-if="model.detailError"
             role="alert"
-            >{{ model.detailError }}</p
+            >{{ uiVisibleText(model.detailError) }}</p
           >
           <dl v-if="node"
             ><dt>节点</dt><dd>{{ node.name }} / {{ node.id }}</dd
@@ -214,10 +222,10 @@
               :key="device.id"
               >{{ device.id }} · {{ value(device.tx_power_dbm, 'dBm') }} ·
               {{ value(device.antenna_height_m, 'm') }}</dd
-            ><dt>实测观测</dt><dd>{{ model.detail.observation.message }}</dd></dl
+            ><dt>实测观测</dt><dd>{{ uiVisibleText(model.detail.observation.message) }}</dd></dl
           >
           <template v-if="model.paths"
-            ><p v-if="model.paths.paths_state === 'missing'">{{ model.paths.paths_message }}</p
+            ><p v-if="model.paths.paths_state === 'missing'">{{ uiVisibleText(model.paths.paths_message) }}</p
             ><dl
               v-for="route in model.paths.routes"
               :key="route.id"
@@ -229,12 +237,12 @@
           <p
             v-if="model.surfaceError"
             role="alert"
-            >{{ model.surfaceError }}</p
+            >{{ uiVisibleText(model.surfaceError) }}</p
           >
           <p
             v-if="!basemap && groundMessage"
             class="muted"
-            >{{ groundMessage }}</p
+            >{{ uiVisibleText(groundMessage) }}</p
           >
         </aside>
       </div>
@@ -248,9 +256,11 @@
 </template>
 
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import MapCanvas from './MapCanvas.vue';
+import { collaborationHttp } from '../services/http';
+import type { FrozenCoverageCache, FrozenCoverageOverlay, FrozenCoverageDisplay } from '../types/frozen-coverage';
 import GisPlanOperations from './GisPlanOperations.vue';
 import {
   createGisFrozenPlanWorkspace,
@@ -285,6 +295,40 @@ const searchText = ref(''),
 const showCoverage = ref(true), coverageDisplay = ref<CoverageDisplay>('auto');
 // GIS 仅显示已有冻结覆盖；配置与计算保留在规划页，栅格沿用既有安全下载。
 const coverageOverlay = computed(() => model.surface?.coverage ? { nodes: [], coverage: model.surface.coverage, snapshotId: model.surface.identity.snapshot_id } : null);
+const coverageCache = shallowRef<FrozenCoverageCache | null>(null);
+const coverageDevice = ref('');
+const frozenDisplay = ref<FrozenCoverageDisplay>('field');
+const coverageNotice = ref('');
+const coverageDevices = computed(() => coverageCache.value?.result?.devices.filter(row => row.status === 'COMPLETE') ?? []);
+const frozenCoverage = computed<FrozenCoverageOverlay | null>(() => {
+  const cache = coverageCache.value;
+  if (!cache?.result || !coverageDevice.value) return null;
+  const { bandwidth_selection_id: id, bandwidth_selection_hash: hash } = cache;
+  return { anchor: cache.anchor, result: cache.result, deviceId: coverageDevice.value, display: frozenDisplay.value,
+    ...(id && hash ? { bandwidthSelection: { selectionId: id, selectionHash: hash } } : {}) };
+});
+watch(() => [model.network?.identity, props.sessionGeneration] as const, async ([identity], _old, onCleanup) => {
+  coverageCache.value = null;
+  coverageDevice.value = '';
+  coverageNotice.value = '';
+  if (!identity) return;
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  try {
+    const cache = await collaborationHttp.frozenCoverage.getLatestCache!({
+      planId: identity.plan_id, taskId: identity.task_id, snapshotId: identity.snapshot_id,
+      resourceRevision: identity.resource_revision, context: 'gis', engineVersion: 'V01-6',
+    }, controller.signal);
+    if (controller.signal.aborted) return;
+    if (cache.state === 'HIT' && cache.result) {
+      coverageCache.value = cache;
+      coverageDevice.value = coverageDevices.value[0]?.device_id ?? '';
+    }
+    if (!coverageDevice.value) coverageNotice.value = '此方案暂无可用的逐格接收功率，请在网络规划中计算覆盖。';
+  } catch (error) {
+    if (!controller.signal.aborted) coverageNotice.value = uiVisibleText(error instanceof Error ? error.message : '读取冻结覆盖失败');
+  }
+}, { immediate: true });
 const labels = { SAVED: '已保存', REFERENCE: '参考方案', CONFIRMED: '已确认' };
 const node = computed(() => model.network?.nodes.find((row) => row.id === model.selectedNodeId));
 const value = (n: number | null, unit: string) => (n === null ? '未提供' : `${n} ${unit}`);

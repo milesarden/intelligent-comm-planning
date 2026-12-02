@@ -19,7 +19,7 @@
     <p
       v-if="!httpMode && error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     ><p v-if="!httpMode && busy">读取中…</p>
     <template v-if="!httpMode && loaded"
       ><p class="note">{{ source }}；状态只读，维护属性与观测分别保存。</p>
@@ -57,6 +57,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { env } from '../config/env';
 import type { DevicePort, PortObservation } from '../types/device-maintenance';
 // 不根据型号接口生成实例，不把缺失状态当正常。

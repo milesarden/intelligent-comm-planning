@@ -153,9 +153,9 @@ def import_snapshot(request: DeviceStatusImport, actor_id: str):
             for record in request.records:
                 device = devices.get(record.device_id)
                 if device is None:
-                    raise DeviceStatusError("导入设备不存在", 1002, 404)
+                    raise DeviceStatusError(f"导入设备不存在：{record.device_id}", 1002, 404)
                 if (record.node_id, record.model_id) != (device["node_id"], device["model_id"]):
-                    raise DeviceStatusError("导入设备冻结引用不符", 1203, 409)
+                    raise DeviceStatusError(f"设备 {record.device_id} 的站点归属或型号与当前台账不一致", 1203, 409)
             content_hash = datasets.content_hash(request.model_dump(exclude={"request_id"}))
             # 新请求是独立显式导入；相同内容可同摘要，但不会冒用上一批操作者/时间。
             times = sorted(utc_time(record.observed_at) for record in request.records if record.observed_at is not None)

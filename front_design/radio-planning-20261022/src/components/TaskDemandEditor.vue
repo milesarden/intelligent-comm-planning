@@ -24,7 +24,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       ><label
         >端点类型<select
@@ -40,7 +40,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <PlanningRoutingEditor
@@ -69,7 +69,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <label
@@ -91,7 +91,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <template v-if="row.endpointMode === 'device'"
@@ -120,7 +120,7 @@
             :key="issue.field + issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         >
         <label
@@ -148,7 +148,7 @@
             :key="issue.field + issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         >
         <div
@@ -192,7 +192,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       ><label
         >{{ isPlanning ? '优先级（必填）' : '优先级'
@@ -210,7 +210,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <label
@@ -233,7 +233,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <label
@@ -250,7 +250,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       ><label
         >{{ isPlanning ? '最大时延 / ms（必填）' : '最大时延 / ms'
@@ -266,7 +266,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       ><label
         >{{ isPlanning ? '最低可靠性 / 0–1（必填）' : '最低可靠性 / 0–1'
@@ -284,7 +284,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <label
@@ -303,7 +303,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       ><label class="check"
         ><input
@@ -317,7 +317,7 @@
           :key="issue.field + issue.message"
           class="field-error"
           role="alert"
-          >{{ issue.message }}</small
+          >{{ uiVisibleText(issue.message) }}</small
         ></label
       >
       <p v-if="isPlanning" class="muted">勾选“必要通联”表示必须满足的端到端通联要求；取消勾选后仍保留这条需求，但不纳入必要通联全部连通的硬约束。</p>
@@ -343,7 +343,7 @@
       v-for="issue in errors"
       :key="issue.field + issue.message"
       class="notice warn"
-      >{{ isPlanning ? planningIssueText(issue) : issue.message }}</p
+      >{{ uiVisibleText(isPlanning ? planningIssueText(issue) : issue.message) }}</p
     ><div class="toolbar section-gap"
       ><button
         class="btn"
@@ -359,6 +359,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 统一生成 UUID，兼容局域网 HTTP 访问。
 import { randomUuid } from '../services/random-uuid';
 // 需求编辑保留独立副本，设备端点归属由已保存节点约束。

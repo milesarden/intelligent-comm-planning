@@ -19,7 +19,7 @@ from app.spectrum_source_models import SPECTRUM_SOURCE_METADATA
 from app.observation_status_ref_models import OBSERVATION_REF_METADATA
 from app import interference_workbench_models, system_management_models, local_identity_models  # noqa: F401
 
-EXPECTED_HEAD = "0023_local_identity_system"
+EXPECTED_HEAD = "0024_plan_confirmed_config"
 
 
 def setup_database(tmp_path, monkeypatch):
@@ -84,6 +84,40 @@ def test_upgrade_keeps_0018_constructed_history_and_repeated_upgrade_is_noop(tmp
         with engine.connect() as connection:
             assert dict(connection.execute(table.select()).mappings().one()) == row
             assert connection.execute(sa.text("select count(*) from sqlite_master where type='trigger' and tbl_name in ('observation_datasets','observation_frames','observation_import_operations')")).scalar_one() == 6
+    finally:
+        engine.dispose()
+
+
+def test_confirmed_configuration_migration_preserves_existing_plan(tmp_path, monkeypatch):
+    config, engine = setup_database(tmp_path, monkeypatch)
+    try:
+        command.upgrade(config, "0023_local_identity_system")
+        old = sa.MetaData()
+        old.reflect(engine)
+        now = datetime.now(timezone.utc)
+        revision = dict(task_id="T-OLD", revision_id="R-OLD", condition_version="C-OLD", resource_revision="RES-OLD")
+        result = {"snapshot_id": "SNP-OLD", "configuration": {"deployment": [], "devices": [], "routes": [], "frequencies": []}}
+        with engine.begin() as connection:
+            connection.execute(old.tables["planning_tasks"].insert().values(
+                task_id="T-OLD", current_revision_id="R-OLD", current_version_no=1, created_at=now, updated_at=now))
+            connection.execute(old.tables["planning_task_revisions"].insert().values(
+                **revision, version_no=1, context="planning", input_snapshot={}, created_at=now))
+            connection.execute(old.tables["planning_jobs"].insert().values(
+                **revision, job_id="J-OLD", request_id="old-job", request_digest="a" * 64,
+                context="planning", status="SUCCESS", progress=1, stage="完成", created_at=now, updated_at=now))
+            connection.execute(old.tables["planning_plans"].insert().values(
+                **revision, plan_id="P-OLD", job_id="J-OLD", request_id="old-plan", request_digest="a" * 64,
+                version_no=1, name="旧库已转正方案", note="", state="CONFIRMED", input_snapshot={},
+                result_snapshot=result, outcome_snapshot={"code": 0}, source="SR4", saved_at=now, confirmed_at=now))
+            connection.execute(old.tables["planning_current_plans"].insert().values(
+                task_id="T-OLD", plan_id="P-OLD", updated_at=now))
+            original = dict(connection.execute(old.tables["planning_plans"].select()).mappings().one())
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            plans = sa.Table("planning_plans", sa.MetaData(), autoload_with=connection)
+            migrated = dict(connection.execute(plans.select()).mappings().one())
+            assert migrated == {**original, "confirmed_configuration": None}
+            assert connection.execute(sa.select(old.tables["planning_current_plans"].c.plan_id)).scalar_one() == "P-OLD"
     finally:
         engine.dispose()
 

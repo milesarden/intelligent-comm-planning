@@ -8,7 +8,7 @@
       :class="icons[state]"
     />
     <h3>{{ labels[state] }}</h3>
-    <p>{{ message }}</p>
+    <p>{{ uiVisibleText(message) }}</p>
     <button
       v-if="state === 'error'"
       class="btn"
@@ -18,6 +18,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 withDefaults(
   defineProps<{ state: 'loading' | 'empty' | 'error' | 'forbidden'; message?: string }>(),
   { message: '' },

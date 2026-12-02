@@ -3,15 +3,30 @@
     <strong>设备 {{ legend.deviceId }} · 预测覆盖</strong>
     <p v-if="!legend.cells">当前设备没有可显示的达标覆盖格面。</p>
     <template v-else-if="legend.display === 'field'">
-      <p>预测场强 {{ legend.range ?? '范围未提供' }}<span v-if="legend.range"> dBμV/m</span></p>
-      <div v-if="legend.range" class="field-scale"><span>低</span><i :style="{ background: gradient }" /><span>高</span></div>
-      <p>按当前设备的场强范围着色；不同设备的颜色不能直接比较。</p>
+      <template v-if="legend.powerRange">
+        <p>预测接收功率 {{ legend.powerRange }} dBm</p>
+        <div class="power-scale">
+          <span v-for="band in legend.powerScale.bands" :key="band.label" class="coverage-palette-item">
+            <i :style="{ background: coverageColorCss(band.color) }" />{{ band.label }} {{ band.range }} dBm
+          </span>
+        </div>
+        <p>{{ legend.powerScale.local ? '按当前设备的实际范围展开色标，颜色仅用于本设备内比较。' : '固定 dBm 色标，各等级之间连续过渡。' }}</p>
+      </template>
+      <p v-else>此结果缺少逐格接收功率，无法显示 dBm 热力图。</p>
     </template>
     <template v-else-if="legend.display === 'strength'">
-      <p class="strength-scale"><span>■ 强 ≥20 dB</span><span>■ 中 10–&lt;20 dB</span><span>■ 弱 0–&lt;10 dB</span></p>
+      <p class="strength-scale">
+        <span class="coverage-palette-item"><i :style="{ background: coverageColorCss(coverageStrength.STRONG) }" />强 ≥20 dB</span>
+        <span class="coverage-palette-item"><i :style="{ background: coverageColorCss(coverageStrength.MEDIUM) }" />中 10–&lt;20 dB</span>
+        <span class="coverage-palette-item"><i :style="{ background: coverageColorCss(coverageStrength.WEAK) }" />弱 0–&lt;10 dB</span>
+      </p>
       <p>按接收门限以上的余量分级；不是绝对场强等级。</p>
     </template>
     <p v-else>轮廓表示已计算达标格面的边界，保留盲区及未达标区域。</p>
+    <p v-if="legend.display !== 'boundary' && legend.hasDiffraction" class="terrain-legend">
+      <span v-if="legend.hasSight">常规着色 · 视距覆盖</span><span class="coverage-palette-item"><i :style="{ background: coverageShadowSwatch }" />淡色 · 地形遮挡后仍可达</span>
+    </p>
+    <p v-if="deviceFrequencySources">{{ deviceFrequencySources }}</p>
     <p v-if="legend.local">格面分辨率 {{ legend.resolutionM }} m · 算法预测，非实测</p>
     <p v-else>历史预测结果，非实测</p>
   </section>
@@ -20,12 +35,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
+import { coverageColorCss, coverageShadowSwatch, coverageStrength } from '../maps/frozen-coverage-palette';
 import { frozenCoverageLegend } from '../services/frozen-coverage-legend';
 const props = defineProps<{ overlay: FrozenCoverageOverlay | null }>();
 const legend = computed(() => frozenCoverageLegend(props.overlay));
-const gradient = computed(() => legend.value?.local
-  ? 'linear-gradient(to right,rgb(218,145,78),rgb(230,193,93),rgb(137,183,105),rgb(41,137,89))'
-  : 'linear-gradient(to right,hsl(28,75%,62%),hsl(84,75%,47%),hsl(140,75%,32%))');
+const deviceFrequencySources = computed(() => {
+  const parts = props.overlay?.result.devices.find(row => row.device_id === props.overlay?.deviceId)?.computations;
+  if (!parts?.length) return '';
+  return parts.map(part => `${part.freq_khz} kHz · ${part.frequency_source === 'FROZEN_DEVICE' ? '冻结设备工作频点' : '规划链路频点'}`).join(' / ');
+});
 </script>
 
 <style scoped>
@@ -34,5 +52,6 @@ const gradient = computed(() => legend.value?.local
 p { margin: 4px 0 0; }
 .field-scale, .strength-scale { display: flex; gap: 9px; align-items: center; }.strength-scale { flex-wrap: wrap; }
 .field-scale { margin-top: 5px; }.field-scale i { flex: 1; height: 10px; border-radius: 2px; }
-.strength-scale span:nth-child(1) { color: #51cf88; }.strength-scale span:nth-child(2) { color: #f0c541; }.strength-scale span:nth-child(3) { color: #ee9b55; }
+.power-scale{display:grid;grid-template-columns:repeat(2,auto);gap:2px 8px}
+.terrain-legend{display:flex;flex-wrap:wrap;gap:4px 12px}
 </style>

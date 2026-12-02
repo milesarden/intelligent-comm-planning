@@ -4,6 +4,22 @@ import { createRenderer, h, nextTick, ssrContextKey, type App } from 'vue';
 import type { KnowledgeChange, KnowledgeDraft, KnowledgeEntity, KnowledgeRelation, KnowledgeVersion } from '../src/types/knowledge';
 
 const service = vi.hoisted(() => ({ saveKnowledgeReceipt: vi.fn(), getKnowledgeChange: vi.fn(), loadKnowledgeMetadata: vi.fn(), queryKnowledgeChanges: vi.fn() }));
+vi.mock('../src/components/AppSelect.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({
+    props: ['modelValue', 'label', 'options', 'disabled', 'placeholder'],
+    emits: ['update:modelValue'],
+    setup: (props, { emit }) => () => h('select', {
+      value: props.modelValue, 'aria-label': props.label, disabled: props.disabled,
+      'onUpdate:modelValue': (value: string) => emit('update:modelValue', value),
+      onChange: (event: { target: { value: string } }) => emit('update:modelValue', event.target.value),
+    }, [
+      ...(!props.options.some((row: { id: string }) => row.id === '') && props.placeholder !== undefined
+        ? [h('option', { value: '' }, props.placeholder)] : []),
+      ...props.options.map((row: { id: string; label: string }) => h('option', { value: row.id }, row.label)),
+    ]),
+  }) };
+});
 vi.mock('../src/services', () => ({ previewService: service, releasePageSessionBinding: vi.fn(), switchIntegrationIdentity: vi.fn() }));
 vi.mock('../src/components/AppDrawer.vue', async () => {
   const { defineComponent, h } = await import('vue');
@@ -139,7 +155,7 @@ describe('知识草稿关系编辑按需挂载', () => {
     expect(focused.at(-1)).toBe(field(card(id), '头实体'));
     const existing = find(root, n => n.props['aria-label'] === '选择已有关系加入编辑')!;
     (existing.props['onUpdate:modelValue'] as (id: string) => void)('KGR-BASE');
-    await (existing.props.onChange as () => unknown)(); await settle();
+    await settle();
     expect(card('KGR-BASE').props.open).toBe(true); expect(card(id).props.open).toBe(false);
     expect(focused.at(-1)).toBe(field(card('KGR-BASE'), '头实体'));
     expect(store.draft!.relations).toHaveLength(12);

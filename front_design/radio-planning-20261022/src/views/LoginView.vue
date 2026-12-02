@@ -193,7 +193,7 @@
           <p
             v-if="message"
             role="alert"
-            >{{ message }}</p
+            >{{ uiVisibleText(message) }}</p
           >
           <p v-if="!isMock && capabilities && !capabilities.initialized" role="status">系统尚未显式初始化。请由获授权运维人员完成初始化后重新读取状态；此页不自动创建管理员。</p>
           <button v-if="!isMock && capabilities?.passwordChangeRequired" type="button" class="btn" @click="passwordRequired = true">维护本人密码</button>
@@ -255,7 +255,7 @@
           v-model="password"
           type="password"
           autocomplete="off" /></label
-      ><p role="alert">{{ message }}</p
+      ><p role="alert">{{ uiVisibleText(message) }}</p
       ><template #footer
         ><button
           class="btn"
@@ -277,6 +277,7 @@
   </main>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
@@ -344,7 +345,7 @@ async function refreshCapabilities(reuseStable = false) {
   try { return await read; } finally { if (capabilityRead === read) capabilityRead = undefined; }
 }
 async function changeRequiredPassword(fields: PasswordFields) {
-  if (passwordUncertain.value) throw new Error('请先核实原请求编号');
+  if (passwordUncertain.value) throw new Error('请先核实原操作结果');
   if (!auth.identity || !passwordOwner.value || passwordOwner.value !== identityStamp()) throw new Error('密码表单身份已变化，请重新读取登录状态');
   if (!previewService.changeOwnPassword) throw new Error('本人改密入口尚未接线');
   passwordRequestId = randomUuid(); passwordActorId = auth.identity?.id ?? '';
@@ -354,14 +355,14 @@ async function changeRequiredPassword(fields: PasswordFields) {
     capabilityPending = true; return result;
   }
   catch (e) { if (e instanceof ApiError && ['NETWORK_ERROR','REQUEST_TIMEOUT','INVALID_RESPONSE','INVALID_ENVELOPE','INVALID_SYSTEM_RESPONSE','REQUEST_ABORTED'].includes(String(e.code))) {
-    passwordUncertain.value = true; message.value = '改密结果待核实，请求编号：' + passwordRequestId + '。重新认证后可核实回执，不自动重试。';
+    passwordUncertain.value = true; message.value = '改密结果待核实。重新认证后可核实回执。';
   } throw e; }
   finally { passwordWriting.value = false; }
 }
 async function passwordSaved() { passwordRequired.value = false; passwordUncertain.value = false; passwordRequestId = ''; await auth.check(); await refreshCapabilities(true); message.value = '密码已提交，请使用新密码重新登录。'; }
 async function reconcilePassword() {
   if (!passwordUncertain.value) return true;
-  if (!auth.identity || auth.identity.id !== passwordActorId) { message.value = '请使用原账号重新认证后核实，请求编号：' + passwordRequestId; return false; }
+  if (!auth.identity || auth.identity.id !== passwordActorId) { message.value = '请使用原账号重新认证后核实改密结果。'; return false; }
   if (!previewService.getSystemOperation) { message.value = '改密回执入口尚未接线，请保留编号：' + passwordRequestId; return false; }
   try { const result = await previewService.getSystemOperation({ requestId: passwordRequestId });
     if (result.status === 'NOT_FOUND') { message.value = '尚未查到回执，不能判定失败；请保留编号：' + passwordRequestId; return false; }

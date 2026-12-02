@@ -1,5 +1,5 @@
 <template>
-  <AppDrawer :visible="visible" title="干扰场景与版本" :subtitle="store.taskContext?.planId" @update:visible="close">
+  <AppDrawer :visible="visible" title="干扰场景与版本" @update:visible="close">
     <p v-if="!store.taskContext">请选择当前确认方案。</p>
     <template v-else>
       <form class="scene-form" @submit.prevent="save">
@@ -13,7 +13,7 @@
             <label v-for="row in filtered" :key="row.interference_id" class="source-option">
               <input v-model="store.draft.interferenceIds" type="checkbox" :value="row.interference_id"
                 :disabled="row.active !== 'true' && !store.draft.interferenceIds.includes(row.interference_id)" />
-              <span>{{ row.name || row.interference_id }}<small>{{ row.interference_id }} · {{ row.active === 'true' ? '生效' : row.active === 'false' ? '未生效' : '状态未知' }}</small></span>
+              <span>{{ row.name ? row.name + ' · ' : '' }}{{ row.interference_id }} · {{ row.active === 'true' ? '生效' : row.active === 'false' ? '未生效' : '状态未知' }}</span>
             </label>
             <p v-if="!filtered.length">没有匹配的干扰源。</p>
           </div>
@@ -25,10 +25,10 @@
         </div>
       </form>
       <p v-if="store.dirty" role="status">有未保存更改</p>
-      <section v-if="parameterIssues.length" aria-label="场景干扰源参数问题"><p>所选源参数尚不满足分析条件，请先编辑主资源。</p><ul><li v-for="issue in parameterIssues" :key="issue.interferenceId + issue.field">{{ issue.message }}</li></ul></section>
+      <section v-if="parameterIssues.length" aria-label="场景干扰源参数问题"><p>所选源参数尚不满足分析条件，请先编辑主资源。</p><ul><li v-for="issue in parameterIssues" :key="issue.interferenceId + issue.field">{{ uiVisibleText(issue.message) }}</li></ul></section>
       <p v-if="store.scene">{{ store.scene.version.sceneId }} · 版本 {{ store.scene.version.versionNo }} · {{ store.scene.sourceState.state === 'CURRENT' ? '当前来源' : '冻结历史' }}</p>
       <section v-if="store.pendingScene" aria-label="保存回执待核实">
-        <p>保存结果待核实 · {{ store.pendingScene.requestId }}</p>
+        <p>干扰场景保存结果待核实</p>
         <button class="btn" :disabled="store.busy" @click="store.resolveSceneSave()">核实保存回执</button>
         <button class="btn" :disabled="store.busy" @click="store.resolveSceneSave(true)">重试原请求</button>
       </section>
@@ -50,10 +50,11 @@
         <div class="toolbar"><button class="icon-button" title="版本上一页" aria-label="版本上一页" :disabled="store.sceneVersions.page <= 1" @click="versionPage(-1)"><i class="pi pi-angle-left" aria-hidden="true" /></button><span>{{ store.sceneVersions.page }} · 共 {{ store.sceneVersions.total }} 项</span><button class="icon-button" title="版本下一页" aria-label="版本下一页" :disabled="store.sceneVersions.page * store.sceneVersions.pageSize >= store.sceneVersions.total" @click="versionPage(1)"><i class="pi pi-angle-right" aria-hidden="true" /></button></div>
       </section>
     </template>
-    <p v-if="store.error || store.queryError" role="alert">{{ store.error || store.queryError }}</p>
+    <p v-if="store.error || store.queryError" role="alert">{{ uiVisibleText(store.error || store.queryError) }}</p>
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useAuthStore } from '../stores/auth';

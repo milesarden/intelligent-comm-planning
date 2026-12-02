@@ -59,7 +59,7 @@ export async function knowledgeCaseTemplate(): Promise<ResourceFile> {
     '故障类型：硬件故障、链路中断、软件配置异常、电磁干扰。适用对象：设备、节点、链路。',
     '部件和设备类别选填；设备类别为空、HF或VUHF。其它核心字段必填，案例标题选填。',
     '现象、原因、方案和部件名称最多80字；步骤内容最多77字，序号从1连续递增。来源最多200字。',
-    '填写文本，不使用公式、超链接、富文本或隐藏业务表。单文件最多5MiB。',
+    '填写文本，不使用公式、超链接、富文本或隐藏业务表。单文件最多5 MB。',
     `预检后每单最多${KNOWLEDGE_MAX_OPERATIONS}项实体/关系操作。超限请拆分，错误批次不会部分导入。`,
     '示例用于说明填法，须替换为有来源的真实内容；来源栏不能只写文件名。',
     '生成的是未保存草稿，需另行保存、送审和发布。发布后重新加载故障诊断即可选择新增现象；诊断命中取决于已发布关系及适用对象、频段。',
@@ -77,7 +77,7 @@ export async function parseKnowledgeCaseFile(file: {
 }): Promise<{ cases: KnowledgeCaseInput[]; issues: KnowledgeCaseIssue[] }> {
   const issues: KnowledgeCaseIssue[] = [];
   if (!/\.xlsx$/i.test(file.name) || file.bytes.length > 5 * 1024 * 1024)
-    throw new Error('请选择不超过 5 MiB 的 .xlsx 文件');
+    throw new Error('请选择不超过 5 MB 的 .xlsx 文件');
   const { Workbook } = await import('exceljs');
   const workbook = new Workbook();
   await workbook.xlsx.load(file.bytes as never);

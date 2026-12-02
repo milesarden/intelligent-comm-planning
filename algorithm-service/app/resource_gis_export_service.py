@@ -295,7 +295,7 @@ def export_file(query):
         finally:
             book.close()
     if not data or len(data) > MAX_FILE_BYTES:
-        raise ResourceDatasetError("文件为空或超过 20 MiB，未生成截断文件", 1001, 413)
+        raise ResourceDatasetError("文件为空或超过 20 MB，未生成截断文件", 1001, 413)
     label = "candidate-config-external-reference" if query.kinds == ["topology_links"] else "baseline-resources"
     revision = re.sub(r"[^A-Za-z0-9._-]", "_", snapshot["revision"])
     return data, mime, f"synthetic-gis-{label}-{revision}.{query.format}"

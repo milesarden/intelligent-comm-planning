@@ -8,10 +8,10 @@
       v-else-if="network?.state !== 'ready'"
       class="network-note"
       role="status"
-      >{{ network?.message || '暂无当前网络的关联资料' }}</p
+      >{{ uiVisibleText(network?.message || '暂无当前网络的关联资料') }}</p
     ><template v-else
       ><p class="network-note"
-        >{{ network.title }} · {{ network.snapshotId }}<br />{{ network.source }}</p
+        >{{ network.title }}<br />{{ network.source }}</p
       ><h5>关联链路 · {{ detail.links.length }} 条</h5
       ><p
         v-if="!detail.links.length"
@@ -77,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import { LINK_STATUS_STYLES } from '../config/link-status';

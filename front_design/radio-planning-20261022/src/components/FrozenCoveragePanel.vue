@@ -4,8 +4,57 @@
     aria-label="冻结规划覆盖缓存"
   >
     <h3>{{ readonly ? "覆盖结果查看" : "冻结规划覆盖" }}</h3>
-    <p v-if="readonly" role="status">只读查看当前方案的已有覆盖；需要生成或调整覆盖时，请进入“调整方案”工作区。</p>
-    <p v-if="query.planId.startsWith('PREVIEW-')" role="status">当前覆盖绑定候选作业快照 {{ query.planId.slice(8) }} · {{ query.snapshotId }}；方案保存状态以当前版本信息为准，不会修改基准方案。</p>
+    <div ref="coverageActions" class="coverage-actions" tabindex="-1" aria-label="覆盖操作">
+      <div class="toolbar">
+        <button
+          v-if="showCompute"
+          class="btn primary small"
+          :disabled="!!computeDisabledReason"
+          :aria-describedby="computeDisabledReason ? computeReasonId : undefined"
+          @click="state.compute"
+          >计算冻结覆盖</button
+        >
+        <button
+          class="btn small"
+          :disabled="!readable || state.busy.value || locked || bandwidthDirty || !state.bandwidthReady.value"
+          @click="readCache"
+          >读取覆盖缓存</button
+        >
+        <button
+          v-if="state.pending.value"
+          class="btn small"
+          :disabled="state.busy.value || !canWrite"
+          @click="state.retry"
+          >核实原请求</button
+        >
+        <button
+          v-if="state.knownJobId.value"
+          class="btn small"
+          :disabled="state.busy.value"
+          @click="state.refreshJob"
+          >刷新作业</button
+        >
+        <button
+          v-if="state.running.value && canWrite"
+          class="btn small"
+          :disabled="locked"
+          @click="state.cancel"
+          >取消覆盖计算</button
+        >
+      </div>
+      <p v-if="showCompute && computeDisabledReason" :id="computeReasonId" class="entry-reason" role="status">
+        覆盖计算暂不可用：{{ uiVisibleText(computeDisabledReason) }}
+      </p>
+      <p v-if="!services && !showCompute" role="status">冻结覆盖服务未接入</p>
+      <p v-if="state.pending.value" role="status">覆盖计算结果待核实</p>
+      <p v-if="state.error.value" role="alert">{{ uiVisibleText(state.error.value) }}</p>
+      <p v-if="state.job.value" role="status">
+        {{ jobLabels[state.job.value.state] }} · {{ Math.round(state.job.value.progress * 100) }}% · {{ state.job.value.stage }}
+      </p>
+    </div>
+    <p v-if="readonly" role="status">可读取当前方案已有覆盖。需要生成覆盖时，在方案上方点「进入覆盖计算」。</p>
+    <p v-if="query.planId.startsWith('PREVIEW-')" role="status">当前覆盖对应本次规划的候选结果。</p>
+    <p v-if="!readonly" class="muted">使用当前设置即可计算。可在下方调整接收带宽，或展开「覆盖参数」修改计算范围与网格。</p>
     <p class="muted">接收带宽仅用于本次覆盖预测，不改变设备参数或父方案路由指标。</p>
     <label>结果版本<select v-model="coverageVersion" aria-label="覆盖结果版本" :disabled="state.running.value || !!state.pending.value || latestReading || hasProtectedSelection()">
       <option value="V01-6">局地地形预测场强（V6）</option><option value="V01-5">历史场强与径向预算环带（V5，只读）</option><option value="V01-4">历史余量采样与环带（V4，只读）</option>
@@ -18,125 +67,72 @@
       <button v-if="(state.bandwidthPending.value || retainedSelection) && !selectionConfirmed && canWrite" class="btn small" :disabled="state.bandwidthSaving.value || state.bandwidthLoading.value || state.busy.value" @click="retrySelection">核实带宽选择原请求</button>
       <button v-if="retainedSelection && !unverifiedSelection" class="btn small" @click="requestLeave()">放弃失败选择</button>
     </div>
-    <p v-if="state.invalidationReason.value" role="status">{{ state.invalidationReason.value }}</p>
-    <p v-if="state.bandwidthError.value" role="alert">{{ state.bandwidthError.value }}</p>
-    <p v-if="state.bandwidthPending.value" role="status">带宽选择提交未核实，原号 {{ state.bandwidthPending.value.requestId }} 已保留</p>
-    <p v-else-if="retainedSelection && !selectionConfirmed && !state.bandwidthSaving.value" role="status">带宽选择保存失败，原号 {{ retainedSelection.requestId }} 及输入已保留</p>
-    <details v-if="retainedSelection"><summary>保留的原请求选择 · {{ retainedSelection.requestId }}</summary><p v-for="choice in retainedSelection.choices" :key="choice.device_id">{{ choice.device_id }}：{{ choice.rx_bandwidth_khz }} kHz</p></details>
-    <p v-if="leaveError" role="alert">{{ leaveError }}</p>
-    <p v-if="state.bandwidthReceipt.value" role="status">带宽选择版本已保存：{{ state.bandwidthReceipt.value.selection_id }}{{ state.bandwidthReady.value ? '' : '；当前选择尚未回读' }}</p>
-    <p v-if="state.bandwidthOptions.value?.current_selection" role="status">已回读服务端选择 v{{ state.bandwidthOptions.value.current_selection.version_no }} · {{ state.bandwidthOptions.value.current_selection.selection_id }}</p>
+    <p v-if="state.invalidationReason.value" role="status">{{ uiVisibleText(state.invalidationReason.value) }}</p>
+    <p v-if="state.bandwidthError.value" role="alert">{{ uiVisibleText(state.bandwidthError.value) }}</p>
+    <p v-if="state.bandwidthPending.value" role="status">带宽选择的提交结果待核实</p>
+    <p v-else-if="retainedSelection && !selectionConfirmed && !state.bandwidthSaving.value" role="status">带宽选择保存失败，输入已保留</p>
+    <details v-if="retainedSelection"><summary>保留的带宽选择</summary><p v-for="choice in retainedSelection.choices" :key="choice.device_id">{{ choice.device_id }}：{{ choice.rx_bandwidth_khz }} kHz</p></details>
+    <p v-if="leaveError" role="alert">{{ uiVisibleText(leaveError) }}</p>
+    <p v-if="state.bandwidthReceipt.value" role="status">带宽选择已保存{{ state.bandwidthReady.value ? '' : '；当前选择尚未回读' }}</p>
+    <p v-if="state.bandwidthOptions.value?.current_selection" role="status">已回读服务端选择 v{{ state.bandwidthOptions.value.current_selection.version_no }}</p>
     <FrozenCoverageBandwidthEditor
       v-if="!readonly"
       ref="bandwidthEditor"
       :rows="bandwidthRows" :source-key="bandwidthSource" :writable="canWrite && !state.running.value && !state.pending.value && !retainedSelection && !state.bandwidthPending.value && state.bandwidthReady.value"
-      :loading="state.bandwidthLoading.value" :busy="state.busy.value || state.bandwidthSaving.value || !!state.bandwidthPending.value" :error="bandwidthLocalError"
+      :loading="state.bandwidthLoading.value" :busy="state.busy.value || state.bandwidthSaving.value || !!state.bandwidthPending.value"
+      :error="bandwidthLocalError" :unwritable-reason="bandwidthEditDisabledReason"
       @dirty-change="bandwidthDirty=$event" @confirm="confirmBandwidth" @discard="discardSelection"
     />
-    <div v-if="!readonly" class="toolbar parameters">
-      <label
-        >{{ coverageVersion==='V01-6' ? '局地地形半径（HF / VUHF，km）' : '历史超短波半径（km）' }}<input
-          v-model.number="radiusKm"
-          type="number"
-          min="0.25"
-          max="120"
-          step="0.25"
-          :disabled="inputLocked"
-      /></label>
-      <label
-        >网格（m）<input
-          v-model.number="cellM"
-          type="number"
-          min="250"
-          max="5000"
-          step="250"
-          :disabled="inputLocked"
-      /></label>
-      <label
-        >历史缓存方位步长（度）<select
-          v-model.number="azStep"
-          :disabled="inputLocked"
-          ><option
-            v-for="value in [1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 18, 20, 24, 30, 36, 40, 45]"
-            :key="value"
-            :value="value"
-            >{{ value }}</option
-          ></select
-        ></label
-      >
-      <label
-        >时刻（时）<input
-          v-model.number="hour"
-          type="number"
-          min="0"
-          max="23.99"
-          step="1"
-          :disabled="inputLocked"
-      /></label>
-    </div>
-    <label v-if="!readonly">短波最远预测预算（km）<input v-model.number="hfMaxKm" type="number" min="1" max="900" step="1" :disabled="inputLocked" /></label>
-    <p class="muted">V6短波与超短波仅在已核验DEM和局地半径内绘制计算格面；短波地形修正为局地近似，DEM外不推算。短波最远900 km的径向预算仅供解释，不绘制远域地形覆盖或默认同心圆。方位步长用于匹配历史缓存。覆盖结果为预测场强，非实测。</p>
-    <div class="toolbar">
-      <button
-        class="btn small"
-        :disabled="!readable || state.busy.value || locked || bandwidthDirty || !state.bandwidthReady.value"
-        @click="readCache"
-        >读取覆盖缓存</button
-      >
-      <button
-        v-if="query.context === 'planning' && canWrite"
-        class="btn small"
-        :disabled="!readable || locked || state.running.value || bandwidthDirty || !state.bandwidthReady.value"
-        @click="state.compute"
-        >计算冻结覆盖</button
-      >
-      <button
-        v-if="state.pending.value"
-        class="btn small"
-        :disabled="state.busy.value || !canWrite"
-        @click="state.retry"
-        >核实原请求</button
-      >
-      <button
-        v-if="state.knownJobId.value"
-        class="btn small"
-        :disabled="state.busy.value"
-        @click="state.refreshJob"
-        >刷新作业</button
-      >
-      <button
-        v-if="state.running.value && canWrite"
-        class="btn small"
-        :disabled="locked"
-        @click="state.cancel"
-        >取消覆盖计算</button
-      >
-    </div>
-    <p
-      v-if="!services"
-      role="status"
-      >冻结覆盖服务未接入</p
-    >
-    <p
-      v-if="state.pending.value"
-      role="status"
-      >请求结果尚未核实，原号 {{ state.pending.value.requestId }} 已保留</p
-    >
-    <p
-      v-if="state.error.value"
-      role="alert"
-      >{{ state.error.value }}</p
-    >
-    <p
-      v-if="state.job.value"
-      role="status"
-      >{{ jobLabels[state.job.value.state] }} · {{ Math.round(state.job.value.progress * 100) }}% ·
-      {{ state.job.value.stage }}</p
-    >
+    <details v-if="!readonly" class="coverage-parameters">
+      <summary>覆盖参数（可选）</summary>
+      <div class="toolbar parameters">
+        <label
+          >{{ coverageVersion==='V01-6' ? '局地地形半径（HF / VUHF，km）' : '历史超短波半径（km）' }}<input
+            v-model.number="radiusKm"
+            type="number"
+            min="0.25"
+            max="120"
+            step="0.25"
+            :disabled="inputLocked"
+        /></label>
+        <label
+          >网格（m）<input
+            v-model.number="cellM"
+            type="number"
+            min="250"
+            max="5000"
+            step="250"
+            :disabled="inputLocked"
+        /></label>
+        <label
+          >历史缓存方位步长（度）<select
+            v-model.number="azStep"
+            :disabled="inputLocked"
+            ><option
+              v-for="value in [1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 18, 20, 24, 30, 36, 40, 45]"
+              :key="value"
+              :value="value"
+              >{{ value }}</option
+            ></select
+          ></label
+        >
+        <label
+          >时刻（时）<input
+            v-model.number="hour"
+            type="number"
+            min="0"
+            max="23.99"
+            step="1"
+            :disabled="inputLocked"
+        /></label>
+      </div>
+      <label>短波最远预测预算（km）<input v-model.number="hfMaxKm" type="number" min="1" max="900" step="1" :disabled="inputLocked" /></label>
+      <p class="muted">V6短波与超短波仅在已核验DEM和局地半径内绘制计算格面；短波地形修正为局地近似，DEM外不推算。短波最远900 km的径向预算仅供解释，不绘制远域地形覆盖或默认同心圆。方位步长用于匹配历史缓存。覆盖结果为预测场强，非实测。</p>
+    </details>
     <p
       v-if="state.cache.value"
       role="status"
-      >{{ cacheLabels[state.cache.value.state] }} · {{ state.cache.value.reason }}</p
+      >{{ cacheLabels[state.cache.value.state] }} · {{ uiVisibleText(state.cache.value.reason) }}</p
     >
     <p v-if="state.cache.value?.state === 'HIT'" class="muted">当前显示覆盖的带宽版本：{{ state.cache.value.bandwidth_selection_id || '冻结型号带宽（未使用人工选择）' }}。上方回读的当前选择仅用于下一次计算。</p>
     <template v-if="state.cache.value?.state === 'HIT' && state.cache.value.result">
@@ -177,13 +173,10 @@
       </div>
       <template v-if="fieldSurface">
         <p>预测场强 {{ fieldRange }} dBμV/m · {{ localTerrain ? `HF / VUHF格面分辨率 ${state.cache.value.parameters.cell_m} m；格面代表中心预测，边界误差受网格分辨率限制` : `历史分辨率：VUHF ${state.cache.value.parameters.cell_m} m / HF径向预算1 km` }}。点击地图“全域”查看所选设备的全部覆盖。</p>
-        <p v-if="state.display.value==='strength'" class="coverage-strength-legend"><span style="color:#22a05a">■ 强</span>　<span style="color:#f0c541">■ 中</span>　<span style="color:#ee8735">■ 弱</span></p>
-        <p v-else-if="state.display.value==='field'">最低场强 <span style="display:inline-block;width:120px;height:12px;background:linear-gradient(to right,hsl(28,75%,62%),hsl(84,75%,47%),hsl(140,75%,32%))"></span> 最高场强（见上方数值范围）</p>
-        <p v-else>{{ localTerrain ? '仅显示已计算局地地形格面的边界；盲区和未达标格不填色。' : '仅显示历史计算格面与径向预算环带的边界；静区和未达标格不填色。' }}</p>
-        <p class="muted">分级按各频点接收门限以上的场强：强 ≥20 dB，中 ≥10 dB，其余达标格为弱；沿用现有质量显示界限。热力色阶对应上方实际预测场强范围，单位 dBμV/m。</p>
+        <SituationCoverageLegend :overlay="state.overlay.value" />
         <details v-if="selected?.band==='HF' && localTerrain"><summary>短波局地地形与径向预算说明</summary>
           <p>地图仅显示真实DEM内、局地半径 {{ state.cache.value.parameters.radius_m/1000 }} km内的达标格面。地形损耗修正为局地近似，不能据此认定远域逐方向覆盖；DEM外不推算。</p>
-          <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.skip_distance_m === null ? '径向模型无可返回的单跳天波' : part.skip_distance_m === undefined ? '径向跳距未提供' : part.skip_distance_m === 0 ? '径向预算无跳距静区' : `径向预算跳距 ${(part.skip_distance_m/1000).toFixed(1)} km` }} · 原径向预算上限 {{ part.max_distance_m === undefined ? '未提供' : `${(part.max_distance_m/1000).toFixed(0)} km` }}（仅供解释，不作远域DEM格面绘制）</p>
+          <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.frequency_source === 'FROZEN_DEVICE' ? '冻结设备工作频点' : '规划链路频点' }} · {{ part.skip_distance_m === null ? '径向模型无可返回的单跳天波' : part.skip_distance_m === undefined ? '径向跳距未提供' : part.skip_distance_m === 0 ? '径向预算无跳距静区' : `径向预算跳距 ${(part.skip_distance_m/1000).toFixed(1)} km` }} · 原径向预算上限 {{ part.max_distance_m === undefined ? '未提供' : `${(part.max_distance_m/1000).toFixed(0)} km` }}（仅供解释，不作远域DEM格面绘制）</p>
         </details>
         <details v-else-if="selected?.band==='HF'"><summary>历史短波跳距、静区与径向预算距离</summary>
           <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.skip_distance_m === null ? '当前模型无可返回的单跳天波' : part.skip_distance_m === 0 ? '当前频点与时刻无跳距静区' : `跳距 ${((part.skip_distance_m??0)/1000).toFixed(1)} km` }} · 预测距离上限 {{ ((part.max_distance_m??0)/1000).toFixed(0) }} km</p>
@@ -196,7 +189,7 @@
         v-for="reason in selected?.reasons ?? []"
         :key="reason"
         role="status"
-        >{{ reason }}</p
+        >{{ uiVisibleText(reason) }}</p
       >
       <p v-if="selected">{{ selectedFrequencies || (selected.status === 'SKIPPED' ? '本次无活动链路' : '无覆盖计算结果') }}</p>
       <p v-if="selected?.bandwidth_provenance">{{ assumptionLabel(selected.bandwidth_provenance) }}</p>
@@ -206,13 +199,12 @@
       <details
         ><summary>来源与算法限制</summary
         ><dl
-          ><dt>资源版本</dt><dd>{{ state.cache.value.anchor.resource_revision }}</dd
+          ><dt>资源版本</dt><dd>{{ uiVisibleText(state.cache.value.anchor.resource_revision) }}</dd
           ><dt>DEM 指纹</dt><dd>{{ state.cache.value.anchor.terrain_fingerprint }}</dd
           ><dt>缓存</dt><dd>{{ state.cache.value.cache_key }}</dd></dl
         ><dl v-if="selected?.bandwidth_provenance"
           ><dt>构造资料版本</dt><dd>{{ selected.bandwidth_provenance.source_id }}</dd
-          ><dt>构造资料摘要</dt><dd>{{ selected.bandwidth_provenance.source_sha256 }}</dd
-          ><dt>原型号带宽</dt><dd>未提供</dd
+            ><dt>原型号带宽</dt><dd>未提供</dd
           ><dt>原始资料标记</dt><dd>{{ originalSourceDoc || '未提供' }}</dd></dl
         ><p
           v-for="note in state.cache.value.result.provenance.limitations"
@@ -225,7 +217,9 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import SituationCoverageLegend from './SituationCoverageLegend.vue';
+import { uiVisibleText } from '../services/ui-copy';
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, shallowRef, useId, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useFrozenCoverage } from '../composables/useFrozenCoverage';
@@ -241,7 +235,7 @@ import type {
   FrozenCoverageQuery,
 } from '../types/frozen-coverage';
 import { ref } from 'vue';
-const props = withDefaults(defineProps<{ query: FrozenCoverageQuery; services?: FrozenCoverageClient; active?: boolean; readonly?: boolean }>(),{active:true,readonly:false});
+const props = withDefaults(defineProps<{ query: FrozenCoverageQuery; services?: FrozenCoverageClient; active?: boolean; readonly?: boolean; blockedReason?: string }>(),{active:true,readonly:false,blockedReason:''});
 const emit = defineEmits<{ overlay: [value: FrozenCoverageOverlay | null] }>();
 const auth = useAuthStore(),
   radiusKm = ref(60),
@@ -265,9 +259,10 @@ const readable = computed(
     auth.can('planning.view') &&
     (props.query.context !== 'gis' || auth.can('situation.view')),
 );
-const canWrite = computed(
-  () => readable.value && !props.readonly && props.query.context === 'planning' && auth.can('planning.execute') && coverageVersion.value==='V01-6',
+const showCompute = computed(
+  () => !props.readonly && props.query.context === 'planning' && auth.can('planning.execute') && coverageVersion.value === 'V01-6',
 );
+const canWrite = computed(() => showCompute.value && readable.value && !props.blockedReason);
 const guardedClient=computed<FrozenCoverageClient|undefined>(()=>{
   const client=props.services;if(!client)return undefined;
   const current=()=>{if(!readable.value)throw new Error('覆盖来源或身份已变化，原输入只读保留');return client;};
@@ -369,7 +364,7 @@ onBeforeRouteLeave(async(to,from)=>{
   if(navigationDiscard===intent)intent.allowed=allowed;
   return allowed;
 });
-const beforeUnload=(event:BeforeUnloadEvent)=>{if(hasProtectedSelection()){event.preventDefault();event.returnValue='';}};
+const beforeUnload=(event:BeforeUnloadEvent)=>{if(!auth.sceneRedirecting&&hasProtectedSelection()){event.preventDefault();event.returnValue='';}};
 onMounted(()=>window.addEventListener('beforeunload',beforeUnload));
 onBeforeUnmount(()=>{
   // 其他守卫取消或导航失败不清原号；成功提交且真实卸载才完成本次延迟放弃。
@@ -397,7 +392,12 @@ async function readCache() {
   if(readable.value&&state.bandwidthReady.value&&!bandwidthDirty.value&&!locked.value)await state.read();
 }
 watch(()=>props.readonly,()=>{state.cache.value=null;state.selectedDeviceId.value='';});
-defineExpose({requestLeave,hasProtectedSelection,readCache});
+const coverageActions = ref<HTMLElement>();
+const computeReasonId = useId();
+function focusActions() {
+  coverageActions.value?.focus?.();
+}
+defineExpose({ requestLeave, hasProtectedSelection, readCache, focusActions });
 const bandwidthSource=computed(()=>JSON.stringify([owner(),state.bandwidthOptions.value?.anchor,state.bandwidthOptions.value?.current_selection?.selection_id,state.bandwidthOptions.value?.current_selection?.selection_hash]));
 const assumptionLabel=(source:FrozenCoverageBandwidthProvenance)=>`构造接收假设，非厂家实参 · ${source.source_id} · ${source.source_note}`;
 const bandwidthRows=computed<CoverageBandwidthRow[]>(()=>{
@@ -426,6 +426,26 @@ async function confirmBandwidth(value:{sourceKey:string;changes:CoverageBandwidt
 }
 const locked = computed(() => latestReading.value || state.busy.value || !!state.pending.value || state.bandwidthSaving.value || state.bandwidthLoading.value || !!state.bandwidthPending.value);
 const inputLocked = computed(() => locked.value || state.running.value);
+const computeDisabledReason = computed(() => {
+  if (props.blockedReason) return props.blockedReason;
+  if (!props.services) return '覆盖计算服务未接入';
+  if (!readable.value) return '当前方案、资源版本或登录身份已变化，请重新打开方案';
+  if (state.pending.value) return '请点击「核实原请求」';
+  if (state.running.value) return '覆盖计算正在进行，请等待完成';
+  if (state.bandwidthPending.value) return '请核实带宽选择原请求';
+  if (state.bandwidthSaving.value) return '正在保存接收带宽，请稍候';
+  if (state.bandwidthLoading.value) return '正在读取接收带宽，请稍候';
+  if (state.busy.value || latestReading.value) return '正在读取或提交覆盖作业，请稍候';
+  if (bandwidthDirty.value) return '请先确认或放弃下方的带宽修改';
+  if (!state.bandwidthReady.value) return '请点击「刷新带宽选项与选择」';
+  return '';
+});
+const bandwidthEditDisabledReason = computed(() => {
+  if (coverageVersion.value !== 'V01-6') return '当前是历史结果版本，请切换到「局地地形预测场强（V6）」。';
+  if (!auth.can('planning.execute')) return '当前账号没有覆盖计算权限。';
+  if (retainedSelection.value && !state.bandwidthPending.value) return '请先处理上次未完成的带宽选择。';
+  return computeDisabledReason.value;
+});
 const selected = computed(() =>
   state.devices.value.find((row) => row.device_id === state.selectedDeviceId.value),
 );
@@ -493,6 +513,10 @@ label {
   gap: 6px;
   max-width: 100%;
 }
+.coverage-actions { padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.entry-reason { color: var(--muted); line-height: 1.6; }
+.coverage-parameters { max-height: none; margin: 8px 0; }
+.coverage-parameters .parameters { margin-top: 8px; }
 .parameters label {
   flex-direction: column;
   align-items: start;

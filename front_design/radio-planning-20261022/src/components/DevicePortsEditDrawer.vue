@@ -53,14 +53,14 @@
       <p
         v-if="error"
         role="alert"
-        >{{ error }}</p
+        >{{ uiVisibleText(error) }}</p
       ><ul
         ><li
           v-for="issue in issues"
           :key="issue.field + issue.message"
-          >{{ issue.message }}</li
+          >{{ uiVisibleText(issue.message) }}</li
         ></ul
-      ><p role="status">{{ message }}</p>
+      ><p role="status">{{ uiVisibleText(message) }}</p>
       <button
         class="btn primary"
         :disabled="!editable || busy || !ports.length"
@@ -71,6 +71,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { portFields } from '../services/device-maintenance';

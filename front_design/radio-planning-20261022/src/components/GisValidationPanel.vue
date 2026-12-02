@@ -7,7 +7,7 @@
     <p
       v-if="message"
       role="alert"
-      >{{ message }}</p
+      >{{ uiVisibleText(message) }}</p
     >
     <template v-if="issues.length"
       ><strong>上次校验结果</strong><small>修改后请重新应用或保存；定位不代表问题已修复。</small>
@@ -18,8 +18,8 @@
         >
           <span
             >{{ issue.source === 'resource' ? '资源' : '任务' }} ·
-            {{ issue.objectId || '未知对象' }} / {{ issue.field || '未知字段' }}：{{
-              issue.message
+            {{ uiVisibleText(issue.objectId || '未知对象') }} / {{ issue.field || '未知字段' }}：{{
+              uiVisibleText(issue.message)
             }}</span
           >
           <button
@@ -28,18 +28,19 @@
             @click="!disabled && !reason(issue) && $emit('locate', issue)"
             >定位问题</button
           >
-          <small v-if="reason(issue)">{{ reason(issue) }}</small>
+          <small v-if="reason(issue)">{{ uiVisibleText(reason(issue)) }}</small>
         </li></ul
       >
     </template>
     <p
       v-if="notice"
       role="status"
-      >{{ notice }}</p
+      >{{ uiVisibleText(notice) }}</p
     >
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import type { GisValidationIssue } from '../services/gis-validation';
 // 定位能力由当前 GIS 上下文提供，清单不直接操作表单或地图。
 defineProps<{

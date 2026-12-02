@@ -31,15 +31,16 @@
       v-else
       role="status"
       >{{
-        knowledgeText(
+        uiVisibleText(knowledgeText(
           networkRuleIssues(entity)[0]?.message ??
             (entity.networkRule === null ? '本条知识已明确移除规则说明' : '未提供状态规则说明'),
-        )
+        ))
       }}</p
     >
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import { LINK_STATUS_STYLES } from '../config/link-status';

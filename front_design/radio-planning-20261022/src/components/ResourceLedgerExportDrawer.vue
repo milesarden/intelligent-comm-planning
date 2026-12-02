@@ -52,11 +52,11 @@
         ></label
       >
       <p class="source-binding" role="status">
-        已应用状态来源：{{ !queryReady ? '未就绪' : observedSource ? '观测快照 ' + (filter.observationSnapshotId ?? '未绑定') : '台账基线' }}
+        已应用状态来源：{{ uiVisibleText(!queryReady ? '未就绪' : observedSource ? (filter.observationSnapshotId ? '已选观测快照' : '观测快照未绑定') : '台账基线') }}
       </p>
       <dl v-if="boundPreview?.observation" class="source-details">
-        <dt>快照版本</dt><dd>{{ boundPreview.observation.snapshotRevision }}</dd>
-        <dt>资源版本</dt><dd>{{ boundPreview.observation.resourceRevision }}</dd>
+        <dt>快照版本</dt><dd>{{ uiVisibleText(boundPreview.observation.snapshotRevision) }}</dd>
+        <dt>资源版本</dt><dd>{{ uiVisibleText(boundPreview.observation.resourceRevision) }}</dd>
         <dt>来源</dt><dd>{{ boundPreview.observation.sourceLabel }}</dd>
         <dt>数据性质</dt><dd>{{ uiCode(boundPreview.observation.dataOrigin) }} · 非设备实时上报</dd>
         <dt>节点状态口径</dt><dd>台账基线</dd>
@@ -76,7 +76,7 @@
         v-if="error"
         class="error"
         role="alert"
-        >{{ error }}</p
+        >{{ uiVisibleText(error) }}</p
       >
       <button
         v-if="error"
@@ -104,7 +104,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { previewService } from '../services';

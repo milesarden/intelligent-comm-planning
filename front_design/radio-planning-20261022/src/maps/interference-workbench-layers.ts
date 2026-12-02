@@ -56,6 +56,7 @@ export function interferenceWorkbenchLayer(
     owner = workbenchMapKey(value);
   const nodes = new Map(value.impact.affected_nodes.map((row) => [String(row.node_id), row.level]));
   const links = new Map(value.impact.affected_links.map((row) => [String(row.link_id), row.level]));
+  const impactLinks = new Map(value.impact.affected_links.map(row => [String(row.link_id), row]));
   const area = value.impact.affected_area;
   let geometryNotice = '';
   if (
@@ -103,6 +104,8 @@ export function interferenceWorkbenchLayer(
       geometry: new LineString([projectCoordinate(a), projectCoordinate(b)]),
       kind: 'workbench-link',
       objectId: row.link_id,
+      link: row,
+      impact: impactLinks.get(row.link_id),
       owner,
     });
     feature.setStyle(
@@ -168,4 +171,21 @@ export function interferenceWorkbenchLayer(
   const layer = new VectorLayer({ source: new VectorSource({ features }), zIndex: 50 });
   layer.set('geometryNotice', geometryNotice);
   return layer;
+}
+
+// 分开管理影响区、链路和对象，让改变图层透明度时保留同一组冻结要素。
+export function interferenceWorkbenchDisplayLayers(
+  value: MapProjection, selectedId = '', selectedLink = '', selectedSource = '',
+) {
+  const original = interferenceWorkbenchLayer(value, selectedId, selectedLink, selectedSource);
+  const notice = original.get('geometryNotice') as string;
+  const source = original.getSource()!;
+  const features = source.getFeatures();
+  const group = (selected: Feature[], zIndex: number) => new VectorLayer({ source: new VectorSource({ features: selected }), zIndex });
+  const areas = group(features.filter(feature => feature.get('kind') === 'workbench-area'), 48);
+  const links = group(features.filter(feature => feature.get('kind') === 'workbench-link'), 49);
+  const objects = group(features.filter(feature => !['workbench-area', 'workbench-link'].includes(feature.get('kind'))), 50);
+  source.dispose();
+  original.dispose();
+  return { areas, links, objects, notice };
 }

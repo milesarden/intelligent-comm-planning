@@ -2,6 +2,7 @@ import { planStations } from '../services/planning-snapshot';
 import type { DiagnosisRecord } from '../types/diagnosis';
 import { propagationCoordinates } from '../services/diagnosis-propagation';
 import { diagnosisOriginLabel } from '../services/diagnosis-presentation';
+import { diagnosisLabel } from './diagnosis-report';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[c]!));
 // 这里只把已存在坐标映射到报告画布，不推算影响轮廓或诊断结果。
@@ -30,7 +31,7 @@ export function diagnosisFigureSvg(record: DiagnosisRecord): string {
   };
   const colors = { SEVERE:'#e97d87', MODERATE:'#eebc64', MINOR:'#72adca' };
   const title = record.name.length > 28 ? record.name.slice(0, 27) + '…' : record.name;
-  const parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="900" height="530" viewBox="0 0 900 530">', '<rect width="900" height="530" fill="#f5f8fc"/>', `<text x="30" y="38" font-size="20" fill="#18304d">${escape(title)} · 影响示意</text>`, `<text x="30" y="66" font-size="12" fill="#526a80">${escape(record.network.id)} / ${escape(record.source.state)} · ${escape(diagnosisOriginLabel(record.dataOrigin))}</text>`];
+  const parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="900" height="530" viewBox="0 0 900 530">', '<rect width="900" height="530" fill="#f5f8fc"/>', `<text x="30" y="38" font-size="20" fill="#18304d">${escape(title)} · 影响示意</text>`, `<text x="30" y="66" font-size="12" fill="#526a80">${escape(record.network.name)} / ${escape(diagnosisLabel(record.source.state))} · ${escape(diagnosisOriginLabel(record.dataOrigin))}</text>`];
   parts.push('<defs><marker id="propagation-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#167b92"/></marker></defs>');
   for (const region of record.result.regions) parts.push(`<path d="${region.rings.map((ring) => 'M'+ring.map((c) => point(c).join(',')).join('L')+'Z').join(' ')}" fill="${region.level ? colors[region.level] : '#bbc5d2'}" fill-opacity="0.35" fill-rule="evenodd" stroke="#b57170"/>`);
   for (const [index,link] of record.network.links.entries()) {

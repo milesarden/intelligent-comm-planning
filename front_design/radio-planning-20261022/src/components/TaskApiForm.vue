@@ -30,7 +30,7 @@
             :key="issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         ><details
           v-if="!isPlanning"
@@ -122,7 +122,7 @@
               :key="issue.message"
               class="field-error"
               role="alert"
-              >{{ issue.message }}</small
+              >{{ uiVisibleText(issue.message) }}</small
             ></fieldset
           ></details
         >
@@ -151,7 +151,7 @@
         :key="issue.message"
         class="field-error"
         role="alert"
-        >{{ issue.message }}</p
+        >{{ uiVisibleText(issue.message) }}</p
       >
       <div class="selected-nodes"
         ><span
@@ -251,7 +251,7 @@
         :key="issue.message"
         class="field-error"
         role="alert"
-        >{{ issue.message }}</p
+        >{{ uiVisibleText(issue.message) }}</p
       ><div
         v-for="d in task.draft.demands"
         :key="d.id"
@@ -315,7 +315,7 @@
             :key="issue.field + issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         ></div
       >
@@ -339,7 +339,7 @@
             :key="issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         >
         <label class="time-field"
@@ -363,7 +363,7 @@
             :key="issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         >
         <label
@@ -378,7 +378,7 @@
             :key="issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           >
         </label>
       </div>
@@ -414,7 +414,7 @@
             :key="issue.message"
             class="field-error"
             role="alert"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           ></label
         ></div
       >
@@ -468,6 +468,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 节点选择立即更新草稿；通联需求仍在编辑抽屉确认后应用。
 import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import { useAuthStore } from '../stores/auth';

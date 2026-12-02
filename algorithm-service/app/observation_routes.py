@@ -112,7 +112,7 @@ async def _public_body(request, model):
     async for chunk in request.stream():
         payload.extend(chunk)
         if len(payload) > service.MAX_PUBLIC_FILE_BYTES:
-            raise service.ObservationError("观测JSON请求超过2MiB保护限制", 1001, 413)
+            raise service.ObservationError("观测JSON请求超过2 MB保护限制", 1001, 413)
 
     def unique_pairs(pairs):
         value = {}

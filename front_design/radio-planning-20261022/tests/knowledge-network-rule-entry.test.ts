@@ -18,6 +18,22 @@ import type { KnowledgeEntity, KnowledgeNetworkRule } from '../src/types/knowled
 // 同型编译与基础宿主复用公共工具，业务夹具和生命周期保持本地。
 import { clientTemplate, node, renderer, find, textOf, type HostNode } from './helpers/vue-client';
 
+vi.mock('../src/components/AppSelect.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({
+    props: ['modelValue', 'label', 'options', 'disabled', 'placeholder'],
+    emits: ['update:modelValue'],
+    setup: (props, { emit }) => () => h('select', {
+      value: props.modelValue, 'aria-label': props.label, disabled: props.disabled,
+      'onUpdate:modelValue': (value: string) => emit('update:modelValue', value),
+      onChange: (event: { target: { value: string } }) => emit('update:modelValue', event.target.value),
+    }, [
+      ...(!props.options.some((row: { id: string }) => row.id === '') && props.placeholder !== undefined
+        ? [h('option', { value: '' }, props.placeholder)] : []),
+      ...props.options.map((row: { id: string; label: string }) => h('option', { value: row.id }, row.label)),
+    ]),
+  }) };
+});
 vi.mock('../src/components/AppDrawer.vue', async()=>{const {h}=await import('vue');return {default:{props:['visible'],setup:(p:any,{slots}:any)=>()=>p.visible?h('drawer-probe',[slots.default?.(),slots.footer?.()]):null}};});
 vi.mock('../src/components/KnowledgeGraphPanel.vue',()=>({default:{render:()=>null}}));
 vi.mock('../src/components/KnowledgePrincipleFlow.vue',()=>({default:{render:()=>null}}));

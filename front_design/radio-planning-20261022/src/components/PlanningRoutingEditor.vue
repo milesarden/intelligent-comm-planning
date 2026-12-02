@@ -28,10 +28,10 @@
         v-if="inlineIssues"
         role="alert"
         >{{
-          routingIssues(modelValue)
+          uiVisibleText(routingIssues(modelValue)
             .filter((issue) => issue.field === 'routeStrategy')
             .map((issue) => issue.message)
-            .join('；')
+            .join('；'))
         }}</small
       ></label
     >
@@ -54,10 +54,10 @@
         v-if="inlineIssues"
         role="alert"
         >{{
-          routingIssues(modelValue)
+          uiVisibleText(routingIssues(modelValue)
             .filter((issue) => issue.field === 'needBackup')
             .map((issue) => issue.message)
-            .join('；')
+            .join('；'))
         }}</small
       ></label
     >
@@ -66,11 +66,12 @@
       v-for="issue in inlineIssues ? [] : routingIssues(modelValue)"
       :key="issue.field"
       role="alert"
-      >{{ issue.message }}</p
+      >{{ uiVisibleText(issue.message) }}</p
     >
   </fieldset>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { routingStrategies, routingIssues, type RoutingInput } from '../services/planning-routing';
 // 字段级提示由规划页显式开启，其他调用保留原呈现。

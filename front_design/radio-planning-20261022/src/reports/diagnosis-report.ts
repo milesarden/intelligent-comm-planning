@@ -16,10 +16,10 @@ export const diagnosisFaultLabel = (value: string | null) => value === 'UNKNOWN'
 
 export interface DiagnosisReportSection { title: string; text: string[]; headers: string[]; rows: string[][] }
 export function diagnosisReportSections(record: DiagnosisRecord): DiagnosisReportSection[] {
-  const table = (title: string, headers: string[], rows: unknown[][], text: string[] = []): DiagnosisReportSection => ({ title, headers, rows: rows.map((r) => r.map(reportValue)), text });
+  const table = (title: string, headers: string[], rows: unknown[][], text: string[] = []): DiagnosisReportSection => ({ title, headers, rows: rows.map((row) => row.map((value) => uiText(reportValue(value)))), text: text.map(uiText) });
   const sections = [table('记录与网络版本', ['项目','内容'], [
-    ['报告 ID',record.id],['场景 / 版本',`${record.scenarioId} / ${record.scenarioVersion}`],['规划任务 / 版本',`${record.network.taskId} / ${record.network.id}`],['网络快照',record.network.snapshotId],
-    ['诊断任务',record.diagnoseTaskId],['影响任务',record.impactTaskId],['开始时间',record.startedAt],['完成时间',record.completedAt],['来源状态',diagnosisLabel(record.source.state)],['状态原因',record.source.reasons.join('；') || '所选版本当前有效'],
+    ['报告名称',record.name],['场景版本',record.scenarioVersion],['方案名称',record.network.name],['方案版本',record.network.version],
+    ['开始时间',record.startedAt],['完成时间',record.completedAt],['来源状态',diagnosisLabel(record.source.state)],['状态原因',record.source.reasons.join('；') || '所选版本当前有效'],
     ['抗干扰来源',record.network.workflow?.interferenceOrigin ? uiStructured(record.network.workflow.interferenceOrigin) : '无'],
     ['规划部署坐标',record.network.workflow?.configuration.deployment.filter(row => row.plannedCoordinate).map(row => row.stationId + '：' + row.plannedCoordinate!.join(', ')).join('；') || '沿用输入坐标'],
     ['备注',record.description],['数据来源',diagnosisOriginLabel(record.dataOrigin)],
@@ -32,7 +32,7 @@ export function diagnosisReportSections(record: DiagnosisRecord): DiagnosisRepor
   const s = record.result.summary;
   // 传播是独立的预生成因果顺序，备份路径仍在节点表中独立展示。
   const paths=record.result.propagationPaths;
-  sections.push(table('故障传播路径 · 全场景', ['路径','来源故障 / 等级','原因','有序对象步骤'], (paths ?? []).map(path => [path.id,`${path.faultKey} / ${diagnosisLabel(path.level)}`,path.reason,path.steps.map((step,i) => `${i+1}. ${diagnosisLabel(step.objectType)} ${step.objectId}：${step.reason}`).join('\n')]), paths === undefined ? ['此结果未提供传播路径，不从备用路由推断。'] : paths.length ? [] : ['服务返回无传播路径。']));
+  sections.push(table('故障传播路径 · 全场景', ['路径','来源故障 / 等级','原因','有序对象步骤'], (paths ?? []).map((path, index) => [`路径 ${index + 1}`,`${path.faultKey} / ${diagnosisLabel(path.level)}`,path.reason,path.steps.map((step,i) => `${i+1}. ${diagnosisLabel(step.objectType)} ${step.objectId}：${step.reason}`).join('\n')]), paths === undefined ? ['此结果未提供传播路径，不从备用路由推断。'] : paths.length ? [] : ['服务返回无传播路径。']));
   sections.push(table('影响统计', ['指标','分析结果'], s ? [['受影响节点',s.affectedNodeCount],['直接 / 间接',`${s.directCount} / ${s.indirectCount}`],['中断 / 降级节点',`${s.interruptedNodeCount} / ${s.degradedNodeCount}`],['受影响链路',s.affectedLinkCount],['带宽损失 kbps',s.totalBandwidthLossKbps],['受影响必要需求',s.affectedDemandIds.join('；') || '无']] : [], s ? [] : ['此结果未提供结构化统计，不按清单自行补算。']));
   sections.push(table('受影响节点', ['节点','关联 / 等级','状态','原因 / 备份路径'], record.result.nodes.map((n) => [n.nodeId,`${diagnosisLabel(n.affectType)} / ${diagnosisLabel(n.level)}`,diagnosisLabel(n.state),[n.reason,n.detourRoute.join(' → ')].filter(Boolean).join('\n')])));
   sections.push(table('受影响链路', ['链路','等级 / 状态','损失 kbps','关联故障 / 原因','主干属性'], record.result.links.map((l) => [l.linkId,`${diagnosisLabel(l.level)} / ${diagnosisLabel(l.state)}`,l.bandwidthLossKbps,`${reportValue(l.faultKey)}\n${l.reason}`,backboneText(l.isBackbone)])));

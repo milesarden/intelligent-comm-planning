@@ -52,7 +52,10 @@ describe('设备图标及真实 OpenLayers 聚合', () => {
     const data = frame(), manager = createGisDeviceLayer(); manager.update(data); const source = manager.layer.getSource()!;
     source.loadFeatures([-Infinity, -Infinity, Infinity, Infinity], 1, projection('EPSG:3857')!);
     const member = source.getFeatures()[0], raw = source.getSource()!.getFeatures()[0];
-    const style = () => manager.layer.getStyleFunction()!(member, 1) as Style[];
+    const style = (resolution = 1) => manager.layer.getStyleFunction()!(member, resolution) as Style[];
+    expect(labels(style(80))).not.toContain('HF 3');
+    expect(style(80)[0].getText()!.getText()).toBe('3');
+    expect(style()[1].getText()!.getBackgroundFill()).toBeNull();
     expect(labels(style())).toContain('HF 3'); data.settings.HF.opacity = 0.2; data.version++; manager.update(data);
     expect(source.getSource()!.getFeatures()[0]).toBe(raw); expect(style()[1].getText()!.getFill()!.getColor()).toBe('#c5e4fa33');
     data.points = data.points.slice(1); data.version++; manager.update(data); expect(manager.pick(member)).toBeUndefined();

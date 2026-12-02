@@ -36,16 +36,16 @@
       </p>
       <div ref="menuTarget" />
     </section>
-    <div v-if="env.unifiedTerrain" class="terrain-switch-bar">
+    <div v-if="env.unifiedTerrain && !embedded" class="terrain-switch-bar">
       <TerrainSceneSwitcher />
     </div>
     <div
       v-if="resetError || auth.notice"
       class="reset-error"
       role="alert"
-      >{{ resetError || auth.notice }}</div
+      >{{ uiVisibleText(resetError || auth.notice) }}</div
     >
-    <div v-if="resetNotice" class="reset-notice" role="status">{{ resetNotice }}</div>
+    <div v-if="resetNotice" class="reset-notice" role="status">{{ uiVisibleText(resetNotice) }}</div>
     <main class="app-content">
       <RequestState
         v-if="!entered"
@@ -57,7 +57,7 @@
         <div
           v-if="store.error && route.path === '/diagnosis'"
           class="reset-error"
-          >源资源读取失败：{{ store.error }}。{{
+          >源资源读取失败：{{ uiVisibleText(store.error) }}。{{
             route.path === '/diagnosis'
               ? '诊断历史仍可查看，新任务需先恢复来源。'
               : '知识工作区独立加载，资源修改仍需先恢复来源。'
@@ -71,7 +71,7 @@
       /><RequestState
         v-else-if="store.error"
         state="error"
-        :message="store.error"
+        :message="uiVisibleText(store.error)"
         @retry="store.load"
       /><RouterView v-else-if="store.data" />
     </main>
@@ -90,6 +90,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';

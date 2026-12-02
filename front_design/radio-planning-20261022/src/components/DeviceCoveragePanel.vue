@@ -20,7 +20,7 @@
         v-if="pausedReason"
         class="notice"
         role="status"
-        >{{ pausedReason
+        >{{ uiVisibleText(pausedReason)
         }}<button
           v-if="canResume"
           class="text-link"
@@ -138,20 +138,15 @@
               : `${row.sample.inputSnapshot.device.workFreqKhz} kHz`
           }}</p
         >
-        <label
-          >单台透明度 {{ Math.round(row.opacity * 100) }}%<input
-            type="range"
-            min="0"
-            max="1"
-            step="0.1"
-            :value="row.opacity"
-            :aria-label="`${row.sample.deviceId} 覆盖透明度`"
-            @input="
-              emit('configure', row.sample.deviceId, {
-                opacity: Number(($event.target as HTMLInputElement).value),
-              })
-            "
-        /></label>
+        <div>
+          <span>单台透明度 {{ Math.round(row.opacity * 100) }}%</span>
+          <AppRangeSlider
+            :model-value="row.opacity"
+            :disabled="!!pausedReason || !enabled"
+            :label="`${row.sample.deviceId} 覆盖透明度`"
+            @update:model-value="emit('configure', row.sample.deviceId, { opacity: $event })"
+          />
+        </div>
         <button
           class="btn small"
           :disabled="!!pausedReason || !enabled || !row.visible"
@@ -212,6 +207,8 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppRangeSlider from "./AppRangeSlider.vue";
 import type {
   DeviceCoverageMode,
   DeviceCoverageOverlay,
@@ -277,19 +274,12 @@ const emit = defineEmits<{
   grid-template-columns: max-content minmax(0, 1fr);
 }
 .device-coverage-panel select,
-.device-coverage-panel input[type='range'] {
-  width: 100%;
-  min-width: 0;
-}
+
 .device-coverage-panel select {
   min-height: 28px;
   padding: 4px 6px;
 }
-.device-coverage-panel input[type='range'] {
-  height: 18px;
-  margin: 0;
-  padding: 0;
-}
+
 .sample-options,
 .coverage-item {
   display: grid;

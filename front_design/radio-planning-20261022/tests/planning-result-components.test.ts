@@ -51,10 +51,12 @@ vi.mock('../src/components/PlanComparisonPanel.vue', () => ({ default: { inherit
 
 vi.mock('../src/components/PlanningApiVersionsPanel.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/ResourceReadStatus.vue', () => ({ default: { render: () => null } }));
-// 本文件只注入Mock规划服务；冻结覆盖保留真实未接入状态，不访问外部HTTP。
+// 规划与覆盖使用本地测试服务。
 vi.mock('../src/services/http', async original => {
   const actual = await original<typeof import('../src/services/http')>();
-  return { ...actual, collaborationHttp: { ...actual.collaborationHttp, frozenCoverage: undefined } };
+  const { bandwidthCase } = await import('./helpers/frozen-coverage');
+  const frozenCoverage = { getBandwidthOptions: vi.fn(async () => bandwidthCase().options) };
+  return { ...actual, collaborationHttp: { ...actual.collaborationHttp, frozenCoverage } };
 });
 
 
@@ -235,7 +237,9 @@ describe('规划页面实际模板联动', () => {
     const plan = s.planning.selectedPlan!;
     plan.result.checks.forEach(check => { check.passed = true; });
     plan.result.checks.find(check => check.id === 'connectivity')!.detail = '必要需求已生成主路由 1/1 条；算法值 1.0';
-    plan.result.metrics.connectivityPercent = 98.78;
+    plan.result.metrics.connectivityPercent = 98.78400000001;
+    plan.result.metrics.totalRadiatedPowerW = 15623.54321;
+    plan.result.metrics.survivabilityPercent = 82.02000000001;
     plan.outcome = { code: 3001, message: '规划完成，但未满足全部硬约束',
       gap: [{ objectId: 'LINK-A', field: 'MARGIN_SHORTFALL', message: '链路余量-0.1dB，小于门限6.0dB' }], suggestions: [] };
     plan.result.resultDetails!.deploymentSummary = { mode: 'FIXED_COUNT', requestedCount: 1, actualCount: 1,
@@ -250,11 +254,17 @@ describe('规划页面实际模板联动', () => {
     expect(textOf(s.root)).toContain('完整结果份数（实际 / 请求）：0 / 1');
     const global = find(s.root, row => row.tag === 'article' && textOf(row).includes('全网连通率'))!;
     expect(textOf(global)).toContain('98.78%');expect(textOf(global)).not.toContain('达标');
+    const power = find(s.root, row => row.tag === 'article' && textOf(row).includes('总辐射功率'))!;
+    const survivability = find(s.root, row => row.tag === 'article' && textOf(row).includes('抗毁性'))!;
+    expect(textOf(power)).toContain('15623.54W');
+    expect(textOf(survivability)).toContain('82.02%');
     expect(global.props.class).toContain('statistic');
     const mandatory = find(s.root, row => row.props['aria-label'] === '必要通联满足率检查')!;
     expect(textOf(mandatory)).toContain('必要通联满足率 · 达标');
     expect(textOf(mandatory)).toContain('1/1 条；算法值 1.0');
-    expect(plan.result.metrics.connectivityPercent).toBe(98.78);
+    expect(plan.result.metrics.connectivityPercent).toBe(98.78400000001);
+    expect(plan.result.metrics.totalRadiatedPowerW).toBe(15623.54321);
+    expect(plan.result.metrics.survivabilityPercent).toBe(82.02000000001);
   });
   pageIt('未保存结果采用当前解结论；已选方案缺结论时不借另一作业补值', async ({ page: s }) => {
     const plan = s.planning.selectedPlan!;
@@ -306,17 +316,31 @@ describe('规划页面实际模板联动', () => {
     expect(textOf(coverage)).toContain('尚无已读取且匹配的覆盖结果');
     expect(map(s.root).props.showCoverage).toBe(false);
   });
-  pageIt('结果页覆盖入口进入独立调整工作区，保留同一冻结父方案', async ({ page: s }) => {
+  pageIt('结果页覆盖入口直达已保存方案的计算面板', async ({ page: s }) => {
     const before = JSON.stringify(s.planning.selectedPlan!.result);
     expect(find(s.root, row => row.tag === 'button' && textOf(row) === '覆盖与场强')).toBeUndefined();
-    expect(textOf(find(s.root, row => row.props['aria-label'] === '方案覆盖结果摘要')!)).toContain('读取缓存或计算');
+    expect(textOf(find(s.root, row => row.props['aria-label'] === '方案覆盖结果摘要')!)).toContain('读取缓存或重新计算');
     await click(s.root, '进入覆盖计算');
-    expect(s.planning.step).toBe(3);expect(s.planning.adjustmentOpen).toBe(true);
+    expect(s.planning.step).toBe(3);expect(s.planning.adjustmentOpen).toBe(false);
     expect(find(s.root, row => row.props['aria-label'] === '冻结规划覆盖缓存')).toBeDefined();
     expect(textOf(s.root)).toContain('接收带宽仅用于本次覆盖预测');
-    // 调整预览允许显示同一父方案的既有覆盖，不代表已产生本次新覆盖缓存。
-    expect(map(s.root).props.showCoverage).toBe(true);
-    expect(JSON.stringify(s.planning.adjustmentParent!.result)).toBe(before);
+    expect(textOf(s.root)).toContain('计算冻结覆盖');
+    expect(s.planning.adjustmentParent).toBeNull();
+    expect(JSON.stringify(s.planning.selectedPlan!.result)).toBe(before);
+  });
+  pageIt('覆盖与干扰按钮展示无法进入的原因', async ({ page: s }) => {
+    s.planning.selectedPlan!.sourceChanged = true;
+    await nextTick();
+    const coverage = find(s.root, row => row.tag === 'button' && textOf(row).trim() === '进入覆盖计算')!;
+    expect(coverage.props.disabled).toBe(true);
+    const coverageReason = find(s.root, row => row.props.id === coverage.props['aria-describedby'])!;
+    expect(textOf(coverageReason)).toContain('方案来源已变化');
+    s.planning.selectedPlan = null;
+    await nextTick();
+    const analysis = find(s.root, row => row.tag === 'button' && textOf(row).trim() === '进入干扰分析')!;
+    expect(analysis.props.disabled).toBe(true);
+    const analysisReason = find(s.root, row => row.props.id === analysis.props['aria-describedby'])!;
+    expect(textOf(analysisReason)).toContain('请先保存并选择分析方案');
   });
   pageIt('配置查看随方案切换和失去查看权限关闭，重开读取当前冻结结果', async ({ page: s }) => {
     await click(s.root,'查看完整配置');expect(find(s.root,row=>row.tag==='aside')).toBeDefined();

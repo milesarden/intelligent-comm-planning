@@ -222,7 +222,7 @@ def _bandwidth_provenance(model):
     return result
 
 
-def bandwidth_options(raw: dict, tables: dict) -> list[dict]:
+def bandwidth_options(raw: dict, tables: dict, *, configured_frequencies=True) -> list[dict]:
     """仅从冻结来源读取结构化选项，不加载DEM或调用覆盖算法。"""
     _digest((raw, tables))
     if not isinstance(raw, dict) or not isinstance(raw.get("detail"), dict) or not isinstance(tables, dict):
@@ -234,6 +234,8 @@ def bandwidth_options(raw: dict, tables: dict) -> list[dict]:
     if len(devices) > MAX_DEVICES:
         _fail("冻结设备数量超过限额", "COVERAGE_LIMIT")
     frequencies = _frequencies(detail, devices, nodes, models)
+    if configured_frequencies:
+        _add_configured_frequencies(frequencies, devices, models, tables)
     rows = []
     for did, device in sorted(devices.items()):
         for key in ("node_id", "model_id", "antenna_id"):
@@ -464,6 +466,36 @@ def _frequencies(detail: dict, devices: dict, nodes: dict, models: dict) -> dict
     return result
 
 
+def _add_configured_frequencies(frequencies, devices, models, tables):
+    """仅使用同一冻结版本中的显式设备工作频点，不按频段猜值。"""
+    resources = {row["device_id"]: row for row in tables.get("device.csv", [])}
+    for did, device in devices.items():
+        if frequencies[did]:
+            continue
+        resource = resources.get(did)
+        if resource is not None and any(resource.get(key) != device.get(key)
+                                        for key in ("node_id", "model_id", "antenna_id")):
+            resource = None
+        if device.get("availability") == "OFF_SHELF" or (resource or {}).get("availability") == "OFF_SHELF":
+            continue
+        value = device.get("work_freq_khz")
+        if value in (None, ""):
+            value = (resource or {}).get("work_freq_khz")
+        model = models.get(device.get("model_id"), {})
+        band = model.get("device_class")
+        if band not in ("HF", "VUHF") or value in (None, ""):
+            continue
+        propagation_min, propagation_max = (1600, 30000) if band == "HF" else (30000, 6000000)
+        try:
+            frequency = _number(value, did + ".work_freq_khz", lo=propagation_min, hi=propagation_max)
+            lo = _number(model.get("freq_min_khz"), did + ".freq_min_khz", lo=1e-9)
+            hi = _number(model.get("freq_max_khz"), did + ".freq_max_khz", lo=lo)
+        except FrozenCoverageError:
+            continue
+        if lo <= frequency <= hi:
+            frequencies[did][frequency] = []
+
+
 def _circle(lon: float, lat: float, radius_m: float, count: int, check) -> list:
     output = []
     phi, lam, delta = math.radians(lat), math.radians(lon), radius_m / 6371008.8
@@ -534,7 +566,8 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
                             params: dict | None = None, cancelled: Callable[[], bool] | None = None,
                             progress: Callable[[float, str], None] | None = None,
                             bandwidth_selection: dict | None = None,
-                            _field_surface: bool = False, _terrain_surface: bool = False) -> dict:
+                            _field_surface: bool = False, _terrain_surface: bool = False,
+                            _device_ids: frozenset[str] | None = None) -> dict:
     """计算冻结物理设备覆盖。调用方负责权限、任务、原子缓存与终态。"""
     def check():
         if cancelled is not None and cancelled():
@@ -600,6 +633,8 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
     models = _index(tables.get("device_model.csv"), "model_id", "device_model.csv")
     antennas = _index(tables.get("antenna_model.csv"), "antenna_id", "antenna_model.csv")
     frequencies = _frequencies(detail, devices, nodes, models)
+    if _terrain_surface:
+        _add_configured_frequencies(frequencies, devices, models, tables)
     computations = sum(len(value) for value in frequencies.values())
     if computations > MAX_COMPUTATIONS:
         _fail("设备频率组合超过限额", "COVERAGE_LIMIT")
@@ -608,16 +643,21 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
         lat = _number(node.get("lat"), node["node_id"] + ".lat", lo=-85, hi=85)
         checked.elevation(lon, lat)
         checked.landcover(lon, lat)
+    targets = sorted(devices if _device_ids is None else _device_ids)
+    if not targets or any(did not in devices for did in targets):
+        _fail("覆盖分批计算包含空批次或方案外设备")
     ray_steps = 0
-    for device in devices.values():
+    for did in targets:
+        device = devices[did]
         if models.get(device.get("model_id"), {}).get("device_class") == "VUHF":
             ray_steps += len(frequencies[device["device_id"]]) * int(360 / options["az_step_deg"]) * int(options["radius_m"] / options["cell_m"])
     if ray_steps > MAX_RAY_STEPS:
         _fail("覆盖射线步预算超过限额", "COVERAGE_LIMIT")
     viewshed, feasibility = _modules()
     output, cell_count, done = [], 0, 0
-    for did, device in sorted(devices.items()):
-        tick(0.05 + 0.9 * len(output) / len(devices), "计算冻结设备 " + did)
+    for did in targets:
+        device = devices[did]
+        tick(0.05 + 0.9 * len(output) / len(targets), "计算冻结设备 " + did)
         nid = _identity(device.get("node_id"), did + ".node_id")
         if nid not in nodes:
             _fail("设备引用方案外节点：" + did)
@@ -646,7 +686,8 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
         # 缺失参数可不适用，但已给的非法数值和归属错误不能被跳过。
         if not frequencies[did]:
             item.update(status="SKIPPED", reason_code="NO_ASSIGNED_FREQUENCY")
-            item["reasons"].append("无活动冻结链路分配频率，禁止代入代表频率")
+            item["reasons"].append("无活动冻结链路分配频率，且没有满足型号及传播模型范围的冻结设备工作频点"
+                                   if _terrain_surface else "无活动冻结链路分配频率，禁止代入代表频率")
             output.append(item)
             continue
         if unknown is not None:
@@ -702,7 +743,10 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
             check()
             for feature in result["geojson"]["features"]:
                 feature["properties"]["freq_khz"] = freq
-            item["computations"].append({"freq_khz": freq, "link_ids": sorted(link_ids), **result})
+            part = {"freq_khz": freq, "link_ids": sorted(link_ids), **result}
+            if _terrain_surface:
+                part["frequency_source"] = "PLANNED_LINK" if link_ids else "FROZEN_DEVICE"
+            item["computations"].append(part)
             done += 1
         if item["computations"]:
             item["status"] = "COMPLETE"
@@ -755,6 +799,8 @@ def compute_frozen_coverage(raw_snapshot: dict, frozen_tables: dict, *,
                 "方向图、方位与倾角资料未纳入；联合优化及其验收尚待完成"])
         result["provenance"]["units"]["field_strength"] = "dBuV/m"
         if _terrain_surface:
+            result["provenance"]["frequency_scope"] = "PLANNED_LINK_OR_FROZEN_DEVICE"
+            result["provenance"]["limitations"][5] = "优先使用活动链路的规划频点，否则仅使用合法的冻结设备配置频点。接收带宽仅用于覆盖，不回写方案。"
             result["provenance"]["algorithms"].append("propagation.knife_edge_loss_db/P526_SINGLE_EDGE_APPROXIMATION")
             result["provenance"]["sampling"]["hf"] = "局地网格距离预算与16段DEM剖面遮挡近似；径向天波预算仅供解释，不绘制远域假地形"
             result["provenance"]["limitations"][2] = "HF地波按局地DEM单刃遮挡近似，天波仅修正收发端低仰角遮挡；只绘制DEM及radius_m内格面，远域预算非精细地形预测"
@@ -870,6 +916,11 @@ def validate_terrain_result(result):
                 invalid("地形预览频段无效")
             radius = min(maximum, number(parameters["hf_max_km"], "hf_max_km", lo=1, hi=900) * 1000) if band == "HF" else maximum
             for part in device["computations"]:
+                sources = provenance.get("frequency_scope")
+                if sources is not None:
+                    if sources != "PLANNED_LINK_OR_FROZEN_DEVICE" or part.get("frequency_source") != (
+                            "PLANNED_LINK" if part["link_ids"] else "FROZEN_DEVICE"):
+                        invalid("地形预览频点来源与链路不一致")
                 if (part.get("shape") != "CELLS" or not close_point(point(part["origin"]), origin)
                         or number(part["cell_m"], "part.cell_m") != cell
                         or number(part["radius_m"], "part.radius_m") != radius):

@@ -27,9 +27,9 @@
     ><p
       v-if="error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     ><template v-if="data"
-      ><p>{{ data.snapshotId }} · {{ data.source }}</p
+      ><p>{{ data.source }}</p
       ><LinkDetailPanel
         v-if="data.link && context === 'gis'"
         :link="data.link"
@@ -54,7 +54,7 @@
             / {{ data.link.backup ? '备用' : '非备用' }}</dd
           ></dl
         >
-        <p v-if="!detail">{{ data.linkDetails.message || '暂无匹配资料' }}</p>
+        <p v-if="!detail">{{ uiVisibleText(data.linkDetails.message || '暂无匹配资料') }}</p>
         <template v-if="latest && detail"
           ><p>最新采样：{{ formatLinkTime(latest.timestamp) }} (UTC+8)</p
           ><dl class="kv"
@@ -66,7 +66,7 @@
                 >{{ formatLinkMetric(item.key, latest.metrics[item.key].value) }}
                 {{ latest.metrics[item.key].value === null ? '' : item.unit }} ·
                 {{ LINK_METRIC_STYLES[latest.metrics[item.key].status].label }}
-                {{ latest.metrics[item.key].reason }}</dd
+                {{ uiVisibleText(latest.metrics[item.key].reason) }}</dd
               ></template
             ></dl
           ><LinkHistoryChart
@@ -150,6 +150,7 @@
   >
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import LinkDetailPanel from './LinkDetailPanel.vue';
 import { computed, onBeforeUnmount } from 'vue';
 import LinkHistoryChart from './LinkHistoryChart.vue';

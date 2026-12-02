@@ -68,6 +68,8 @@ describe('冻结覆盖正式入口',()=>{
     expect(f.overlay.mock.lastCall![0]).toBe(overlay);expect(f.client.getCache).toHaveBeenCalledOnce();
     expect(f.client.saveBandwidthSelection).not.toHaveBeenCalled();expect(f.client.compute).not.toHaveBeenCalled();
     const button=all(f.root,row=>row.tag==='button'&&textOf(row)==='计算冻结覆盖')[0]!;expect(button.props.disabled).toBe(true);
+    const reason=all(f.root,row=>row.props.id===button.props['aria-describedby'])[0]!;
+    expect(textOf(reason)).toContain('请先确认或放弃下方的带宽修改');
   });
   it('人工确认后保存独立版本并回读，新图必须再次显式计算',async()=>{
     const f=await fixture('planning',true),saved=structuredClone(f.extra.selection);

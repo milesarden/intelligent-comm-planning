@@ -10,7 +10,7 @@
           ><li
             v-for="(item, index) in root.symptoms"
             :key="index"
-            >{{ item.label }}<small>{{ item.id }}</small></li
+            >{{ item.label }} <small>（{{ item.id }}）</small></li
           ></ul
         ><p v-else>未提供结构化现象</p></li
       >
@@ -59,7 +59,7 @@ const root = computed(() => diagnosisRootDisplay(props.conclusion, props.symptom
   padding: 0;
   margin: 0 0 16px;
   display: grid;
-  gap: 24px;
+  gap: 10px;
 }
 .root-stages > li {
   padding: 12px;
@@ -69,7 +69,7 @@ const root = computed(() => diagnosisRootDisplay(props.conclusion, props.symptom
   position: relative;
 }
 .root-stages > li + li::before {
-  content: '↓';
+  content: '';
   position: absolute;
   top: -26px;
   left: 50%;
@@ -89,7 +89,7 @@ const root = computed(() => diagnosisRootDisplay(props.conclusion, props.symptom
   margin: 0;
 }
 .root-stages small {
-  display: block;
+  display: inline;
   color: #91aec8;
 }
 .original-chain {
@@ -106,4 +106,7 @@ const root = computed(() => diagnosisRootDisplay(props.conclusion, props.symptom
 .missing {
   color: #859eb9;
 }
+
+small { font-size: var(--font-secondary, 13px); }
+
 </style>

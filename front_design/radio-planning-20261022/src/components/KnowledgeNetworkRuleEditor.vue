@@ -54,32 +54,18 @@
         class="rule-edit-row"
       >
         <label
-          >起始状态<select
-            :value="row.from"
-            :disabled="!writable"
-            :aria-label="'变化 ' + (i + 1) + ' 起始状态'"
-            :onChange="view.transition(i, 'from')"
-            ><option
-              v-for="state in networkRuleStates"
-              :key="state"
-              :value="state"
-              >{{ LINK_STATUS_STYLES[state].label }}</option
-            ></select
-          ></label
+          >起始状态<AppSelect
+            :model-value="row.from" :disabled="!writable" in-drawer
+            :label="'变化 ' + (i + 1) + ' 起始状态'" :options="stateOptions"
+            :onUpdate:modelValue="view.state(i, 'from')"
+          /></label
         >
         <label
-          >目标状态<select
-            :value="row.to"
-            :disabled="!writable"
-            :aria-label="'变化 ' + (i + 1) + ' 目标状态'"
-            :onChange="view.transition(i, 'to')"
-            ><option
-              v-for="state in networkRuleStates"
-              :key="state"
-              :value="state"
-              >{{ LINK_STATUS_STYLES[state].label }}</option
-            ></select
-          ></label
+          >目标状态<AppSelect
+            :model-value="row.to" :disabled="!writable" in-drawer
+            :label="'变化 ' + (i + 1) + ' 目标状态'" :options="stateOptions"
+            :onUpdate:modelValue="view.state(i, 'to')"
+          /></label
         >
         <label
           >变化说明<textarea
@@ -127,7 +113,7 @@
       :key="issue.message"
       class="error"
       role="alert"
-      >{{ knowledgeText(issue.message) }}</p
+      >{{ uiVisibleText(knowledgeText(issue.message)) }}</p
     >
     <KnowledgeNetworkRulePanel
       :entity="entity"
@@ -136,6 +122,8 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppSelect from "./AppSelect.vue";
 import { computed, ref, watch } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import type { KnowledgeEntity, KnowledgeNetworkRule } from '../types/knowledge';
@@ -150,6 +138,7 @@ import KnowledgeNetworkRulePanel from './KnowledgeNetworkRulePanel.vue';
 import { knowledgeSource, knowledgeText } from '../services/knowledge-display';
 const props = defineProps<{ entity: KnowledgeEntity; readonly: boolean; context: string }>();
 const emit = defineEmits<{ 'update:rule': [value: KnowledgeNetworkRule | null] }>();
+const stateOptions = networkRuleStates.map(id => ({ id, label: LINK_STATUS_STYLES[id].label }));
 const auth = useAuthStore();
 const applicable = computed(
   () => props.entity.type === 'NetRule' && props.entity.category === '网络态势知识',
@@ -247,7 +236,8 @@ const view = computed(() => {
       change(key, (e.target as HTMLInputElement).value, captured),
     criterion: (i: number, key: 'condition' | 'meaning') => (e: Event) =>
       criterion(i, key, (e.target as HTMLInputElement).value, captured),
-    transition: (i: number, key: 'from' | 'to' | 'description') => (e: Event) =>
+    state: (i: number, key: 'from' | 'to') => (value: string) => transition(i, key, value, captured),
+    transition: (i: number, key: 'description') => (e: Event) =>
       transition(i, key, (e.target as HTMLInputElement).value, captured),
     removeTransition: (i: number) => () => remove(i, captured),
   };

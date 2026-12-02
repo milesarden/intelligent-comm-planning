@@ -89,17 +89,17 @@
           v-if="error"
           class="error"
           role="alert"
-          >{{ error }}；最后有效观测保留，重试不会推进失败帧。</p
+          >{{ uiVisibleText(error) }}；最后有效观测保留，重试不会推进失败帧。</p
         >
         <template v-if="!spectrum">
           <p class="source-line"
             >{{ store.network?.name ?? '尚未加载网络' }} · {{ store.network?.version }} ·
-            {{ store.context?.message }}</p
+            {{ uiVisibleText(store.context?.message) }}</p
           >
           <p
             v-if="store.context?.source.state !== 'CURRENT'"
             class="notice"
-            >历史 / 待核实监控快照：{{ store.context?.source.reasons.join('；') }}。刷新已暂停。</p
+            >历史 / 待核实监控快照：{{ uiVisibleText(store.context?.source.reasons.join('；')) }}。刷新已暂停。</p
           >
           <template v-if="store.network && store.networkResult">
             <DeviceMonitoringPanel
@@ -148,6 +148,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useMonitoringStore } from '../stores/monitoring';
 import { useGisWorkspaceStore } from '../stores/gis-workspace';

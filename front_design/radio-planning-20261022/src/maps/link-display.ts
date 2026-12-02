@@ -1,3 +1,4 @@
+import type { DiagnosisLinkStates } from '../config/link-status';
 import type { NetworkLink } from '../types/domain';
 
 // 前端展示阈值，不参与主干判断、业务统计或规划计算。
@@ -6,6 +7,7 @@ export interface LinkDisplayState {
   zoom: number;
   selectedLinkId?: string;
   faultDimmed: boolean;
+  diagnosisStates?: DiagnosisLinkStates;
 }
 
 export function shouldDisplayLink(link: NetworkLink, zoom: number, retained = false) {

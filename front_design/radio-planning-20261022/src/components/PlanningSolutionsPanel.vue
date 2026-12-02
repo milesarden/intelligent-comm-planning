@@ -18,23 +18,24 @@
           :disabled="disabled"
           v-on="{ click: choose.bind(null, row.solutionId) }"
           >{{ row.label }}</button
-        ><small>{{ row.solutionId }}</small
         ><p
           >新增部署单元 {{ row.radioCount ?? '未提供' }} ·
           {{ row.savedPlanId ? '已保存' : row.expired ? '未保存 · 已过期' : '未保存' }}</p
-        ><p>{{ row.outcome.message }} · {{ row.outcome.code }} · {{ conclusion(row) }}</p
+        ><p>{{ uiVisibleText(row.outcome.message) }} · {{ conclusion(row) }}</p
         ><p v-if="row.result"
           >部署成本 {{ row.result.deploymentCost ?? '未提供' }} {{ row.result.costUnit }}</p
         ><p v-if="row.result"
-          >连通率 {{ row.result.metrics.connectivityPercent ?? '未知' }}% · 抗毁性
-          {{ row.result.metrics.survivabilityPercent ?? '未知' }}% · 总功率
-          {{ row.result.metrics.totalRadiatedPowerW ?? '未知' }} W</p
+          >连通率 {{ formatPlanningMetric(row.result.metrics.connectivityPercent, '未知') }}% · 抗毁性
+          {{ formatPlanningMetric(row.result.metrics.survivabilityPercent, '未知') }}% · 总功率
+          {{ formatPlanningMetric(row.result.metrics.totalRadiatedPowerW, '未知') }} W</p
         ><p v-else>结果快照不可用</p></article
       ></div
     >
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import { formatPlanningMetric } from '../services/planning-result-display';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 interface Solution {
   solutionId: string;

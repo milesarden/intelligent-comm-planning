@@ -3,7 +3,7 @@
     v-if="auth.logWarning"
     class="session-log"
     role="status"
-    >{{ auth.logWarning }}（待补 {{ auth.pendingLogs }} 条）<button
+    >{{ uiVisibleText(auth.logWarning) }}（待补 {{ auth.pendingLogs }} 条）<button
       class="btn"
       type="button"
       @click="auth.retryLogs()"
@@ -21,8 +21,8 @@
     :style="{ width: '540px', maxWidth: '95vw', zIndex: 2147483001 }"
   >
     <p>{{
-      auth.error ||
-      (auth.pageDenied ? '当前角色已无此页面的查看权限。' : '当前标签页未登录或会话已失效。')
+      uiVisibleText(auth.error ||
+      (auth.pageDenied ? '当前角色已无此页面的查看权限。' : '当前标签页未登录或会话已失效。'))
     }}</p>
     <p>当前未保存输入仍保留。已提交任务和保存的数据不会因会话失效被取消或删除。</p>
     <p v-if="auth.sessionReplaced"
@@ -36,7 +36,7 @@
     ><p
       v-if="auth.notice"
       role="alert"
-      >{{ auth.notice }}</p
+      >{{ uiVisibleText(auth.notice) }}</p
     >
     <template #footer
       ><button
@@ -56,17 +56,18 @@
         :disabled="!!auth.busy || auth.transition"
         @click="discard"
         >明确丢弃输入并{{
-          env.mode === 'http'
+          uiVisibleText(env.mode === 'http'
             ? '重新读取登录状态'
             : auth.identity && !auth.error
               ? '离开此页'
-              : '返回登录'
+              : '返回登录')
         }}</button
       ></template
     >
   </Dialog>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';

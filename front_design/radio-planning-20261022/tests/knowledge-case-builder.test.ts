@@ -180,6 +180,6 @@ describe('离线Excel导入预检', () => {
     ).rejects.toThrow('.xlsx');
     await expect(
       parseKnowledgeCaseFile({ name: '资料.xlsx', bytes: new Uint8Array(5 * 1024 * 1024 + 1) }),
-    ).rejects.toThrow('5 MiB');
+    ).rejects.toThrow('5 MB');
   });
 });

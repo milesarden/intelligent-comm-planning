@@ -32,7 +32,7 @@
     ><p
       v-if="queryError"
       class="error"
-      >{{ queryError }}
+      >{{ uiVisibleText(queryError) }}
       <button
         class="text-link"
         :disabled="busy"
@@ -42,15 +42,16 @@
     ><p
       v-if="view.error"
       class="error"
-      >{{ view.error }}</p
+      >{{ uiVisibleText(view.error) }}</p
     ><p
       v-if="view.source.state !== 'CURRENT'"
       class="historical"
-      >{{ view.source.reasons.join('；') }}。任务继续使用冻结快照。</p
+      >{{ uiVisibleText(view.source.reasons.join('；')) }}。任务继续使用冻结快照。</p
     ></section
   >
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 // 当前权限变化时仅禁用操作，保留表单输入。
 const auth = useAuthStore();
@@ -111,4 +112,7 @@ progress {
   font-size: var(--font-control);
   line-height: 1.7;
 }
+
+section { padding-block: 5px; }
+section h3, section p { margin-block: 4px; }
 </style>

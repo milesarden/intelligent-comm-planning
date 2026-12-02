@@ -37,6 +37,20 @@ import { clientTemplate } from './helpers/vue-client';
 
 const probes = vi.hoisted(() => ({ locate: vi.fn(), retry: vi.fn(), locateResource: vi.fn() }));
 const transport = vi.hoisted(() => ({ mode: 'mock' }));
+vi.mock('../src/components/AppRangeSlider.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({
+    props: ['modelValue', 'label', 'disabled'],
+    emits: ['update:modelValue'],
+    setup: (props, { emit }) => () => h('div', {
+      'aria-label': props.label, role: 'slider', value: props.modelValue, disabled: !!props.disabled,
+      onInput: (event: { target: { value: string } }) => {
+        const text = event.target.value.trim();
+        if (!props.disabled) emit('update:modelValue', text ? Number(text) : NaN);
+      },
+    }),
+  }) };
+});
 vi.mock('../src/config/env', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/config/env')>();
   return { ...actual, env: { ...actual.env, get mode() { return transport.mode; } } };
@@ -954,7 +968,7 @@ describe('GIS 拓扑独立透明度和上下文保护', () => {
   }
   it('默认 100%，0/中间值/1 只调整拓扑显示；拒绝空白、非数与越界输入', async () => {
     const s = await mountEntry(); await click(s.root, '图层管理');
-    expect(control(s.root).props).toMatchObject({ min: '0', max: '1', step: '0.1', value: 1, disabled: false });
+    expect(control(s.root).props).toMatchObject({ role: 'slider', value: 1, disabled: false });
     const data = JSON.stringify(s.preview.data), layers = JSON.stringify(s.map().gisResultLayers), devices = s.map().gisDeviceFrame;
     const inputs = Object.fromEntries(['deviceCoverages', 'demands', 'highlightLinkIds', 'highlightStationIds', 'diagnosisDevices', 'diagnosisFaults', 'diagnosisRegions', 'candidateLinks'].map(key => [key, s.map()[key]]));
     const counts = requests(), fits = probes.locateResource.mock.calls.length, submit = vi.spyOn(previewService, 'submitPlanning');

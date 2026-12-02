@@ -15,6 +15,8 @@ import Cluster from 'ol/source/Cluster';
 import { defaultGisDeviceSettings, gisDevicePoints, type GisDeviceMapFrame } from '../src/maps/gis-device-display';
 import { initialResources } from '../src/mocks/resource-presets';
 import MapCanvas from '../src/components/MapCanvas.vue';
+import MapLinkLegend from '../src/components/MapLinkLegend.vue';
+import { mapLinkSummary } from '../src/maps/link-summary';
 import { linkLayer } from '../src/maps/layers';
 import { candidateEndpoints, candidateLinkLayer } from '../src/maps/candidate-link-layers';
 import type { CandidateLink } from '../src/types/candidate-link';
@@ -67,6 +69,8 @@ vi.mock('ol/Map', () => ({ default: class implements MapProbe {
   }
   getView() { return this.view; }
   getLayers() { return { getArray: () => this.layers }; }
+  addLayer(layer: BaseLayer) { this.layers.push(layer); }
+  removeLayer(layer: BaseLayer) { this.layers = this.layers.filter(item => item !== layer); }
   getPixelFromCoordinate() { return this.pixel; }
   getViewport() { return {addEventListener() {},removeEventListener() {}}; }
   getSize() { return [960, 640]; }
@@ -78,6 +82,7 @@ vi.mock('ol/control', () => ({ defaults: () => ({ extend: () => [] }), ScaleLine
 
 const filename = 'src/components/MapCanvas.vue';
 await clientTemplate(MapCanvas, filename, 'map-render.ts');
+await clientTemplate(MapLinkLegend, 'src/components/MapLinkLegend.vue', 'map-link-legend-render.ts');
 
 interface HostNode { tag: string; text: string; parent: HostNode | null; children: HostNode[]; props: Record<string, unknown> }
 const node = (tag: string, text = ''): HostNode => ({ tag, text, parent: null, children: [], props: {} });
@@ -279,7 +284,37 @@ describe('态势页可折叠图例', () => {
     expect(JSON.stringify(s.props)).toBe(before);
     for (const call of [s.submit, s.httpSubmit, s.save, s.image, s.report, s.select]) expect(call).not.toHaveBeenCalled();
   });
-  // GIS 展示作用域独立于结果图层开关，避免改写其他地图的兼容测试。
+  it('嵌入规划结果图例默认收起，展开和收起不改变已绘制地图', async () => {
+    const s = await mountMap({ resourceRead: true, collapsibleLegend: true });
+    const nodes = s.props.stations.map(({ id, name, coordinate }) => ({
+      id, name, coordinate, status: null, alert: null,
+    }));
+    s.props.planningOverlay = { nodes, links: [s.props.links[0]] };
+    await nextTick();
+
+    const button = toggle(s.root)!;
+    expect(button.props['aria-expanded']).toBe(false);
+    expect(legend(s.root)).toBeUndefined();
+    const layers = [...s.map.layers];
+    const paints = s.map.setLayers.mock.calls.length;
+    const fits = vi.mocked(s.map.view.fit).mock.calls.length;
+    (button.props.onClick as () => void)();
+    await nextTick();
+    expect(button.props['aria-expanded']).toBe(true);
+    for (const label of ['绿线 · 正常（优秀／良好）', '黄线 · 预警', '红线 · 故障', '灰线 · 状态未提供',
+      '实线 · 主规划链路', '虚线 · 备用链路']) {
+      expect(textOf(legend(s.root)!)).toContain(label);
+    }
+    (button.props.onClick as () => void)();
+    await nextTick();
+    expect(button.props['aria-expanded']).toBe(false);
+    expect(legend(s.root)).toBeUndefined();
+    expect(s.map.layers).toEqual(layers);
+    expect(s.map.setLayers).toHaveBeenCalledTimes(paints);
+    expect(s.map.view.fit).toHaveBeenCalledTimes(fits);
+  });
+
+  // GIS 展示作用域独立于结果图层开关，避免改写其他地图的兼容测试.
   const deviceFrame = (): GisDeviceMapFrame => {
     const points = gisDevicePoints(initialResources()).points;
     return { points: ['HF', 'VUHF'].map(type => ({ ...points.find(row => row.deviceClass === type)!, manualStation: false })),
@@ -607,7 +642,13 @@ describe('GIS 结果分组在实际地图组件中渲染', () => {
   it('三组分别显隐与调透明度，关闭干扰区域仍保留受扰对象和源点及图例', async () => {
     const s = await mountMap({ gis: true }); s.props.regions = regions(); await attachAnalysis(s);
     const before = JSON.stringify([s.props.regions, s.props.interferenceImpact]), config = s.props.gisResultLayers!;
+    const layers = [...s.map.layers], cover = group(s, 'coverage'), source = cover.getSource();
+    const paints = s.map.setLayers.mock.calls.length;
     config.coverage.opacity = 0.3; config.illustration.opacity = 0.6; config.interference.opacity = 0.4; await nextTick();
+    expect(s.map.layers).toEqual(layers);
+    expect(s.map.setLayers).toHaveBeenCalledTimes(paints);
+    expect(group(s, 'coverage')).toBe(cover);
+    expect(cover.getSource()).toBe(source);
     expect(group(s, 'coverage')).toBe(group(s, 'blind')); expect(group(s, 'blind')).toBe(group(s, 'uncalculated'));
     expect(group(s, 'coverage').getOpacity()).toBe(0.3); expect(group(s, 'impact').getOpacity()).toBe(0.6);
     expect(vector(s, f => f.get('kind') === 'interference-region').getOpacity()).toBe(0.4);
@@ -863,7 +904,7 @@ describe('GIS 正式拓扑独立透明度', () => {
       expect(s.style('LINK-B')).toHaveLength(2); expect(s.lineStyle('LINK-B').getStroke()!.getColor()).toBe('#ef5f64');
       for (const row of untouched) { expect(row.layer.getOpacity()).toBe(row.opacity); expect(row.layer.getVisible()).toBe(row.visible); }
       expect(s.map.layers).toEqual(layers); expect(raster.getSource()).toBe(rasterSource);
-      expect(textOf(s.root).includes('链路 · 优秀')).toBe(opacity > 0);
+      expect(textOf(s.root).includes('正常（优秀／良好）')).toBe(opacity > 0);
       expect(textOf(s.root)).toContain('受扰对象：'); expect(textOf(s.root)).toContain('场景注入 · 硬件故障');
     }
     expect(nodes).not.toBe(affected); expect(vector(s, 'candidate-workset-link').getVisible()).toBe(true);
@@ -902,7 +943,7 @@ describe('GIS 正式拓扑独立透明度', () => {
     s.props.interferenceImpact.nodes = []; s.props.links[0].backup = true; await nextTick();
     expect(textOf(s.root)).toContain('受扰对象：'); expect(textOf(s.root)).toContain('备用链路'); expect(textOf(s.root)).toContain('拓扑已简化');
     s.props.topologyOpacity = 0; await nextTick();
-    expect(textOf(s.root)).not.toContain('受扰对象：'); expect(textOf(s.root)).not.toContain('链路 · 优秀'); expect(textOf(s.root)).not.toContain('备用链路'); expect(textOf(s.root)).not.toContain('拓扑已简化');
+    expect(textOf(s.root)).not.toContain('受扰对象：'); expect(textOf(s.root)).not.toContain('链路状态'); expect(textOf(s.root)).not.toContain('备用链路'); expect(textOf(s.root)).not.toContain('拓扑已简化');
     s.props.interferenceImpact.nodes = impact().nodes; await nextTick(); expect(textOf(s.root)).toContain('受扰对象：');
     s.props.stations = []; await nextTick(); expect(textOf(s.root)).not.toContain('受扰对象：');
     expect(s.submit).not.toHaveBeenCalled();
@@ -935,6 +976,62 @@ describe('GIS 正式拓扑独立透明度', () => {
     expect(s.layer().getOpacity()).toBe(1); click(s, previous); expect(s.select).toHaveBeenCalledTimes(2);
   });
 
+  it('规划结果显示链路图例，清除结果后恢复资源点位图例', async () => {
+    const s = await mountMap({ resourceRead: true });
+    expect(textOf(s.root)).toContain('数字圆点：资源聚合');
+    const stations = s.props.stations;
+    const nodes = stations.map(({ id, name, coordinate }) => ({ id, name, coordinate, status: null, alert: null }));
+    const links = s.props.links.slice(0, 3).map((link, index) => ({
+      ...link, state: (['GOOD', 'WARNING', 'FAULT'] as const)[index]!, backup: index === 1,
+    }));
+    s.props.planningOverlay = { nodes, links };
+    await nextTick();
+    expect(textOf(s.root)).not.toContain('数字圆点：资源聚合');
+    expect(textOf(s.root)).toContain('规划链路状态');
+    expect(textOf(s.root)).toContain('正常（优秀／良好）');
+    expect(textOf(s.root)).toContain('预警');
+    expect(textOf(s.root)).toContain('故障');
+    expect(textOf(s.root)).toContain('状态未提供');
+    expect(textOf(s.root)).toContain('主规划链路');
+    expect(textOf(s.root)).toContain('备用链路');
+    const vectors = vector(s, 'api-planned-link').getSource()!.getFeatures();
+    for (const [i, color] of ['#21a366', '#f59e0b', '#ef5f64'].entries()) {
+      const feature = vectors.find((item) => item.get('objectId') === links[i]!.id)!;
+      const line = (feature.getStyle() as Style).getStroke()!;
+      expect(line.getColor()).toBe(color);
+      expect(!!line.getLineDash()).toBe(links[i]!.backup);
+      expect(mapLinkSummary(feature)?.rows.find((row) => row.label === '规划状态')?.color).toBe(color);
+    }
+    s.props.showLinks = false;
+    await nextTick();
+    expect(vector(s, 'api-planned-link')).toBeUndefined();
+    expect(textOf(s.root)).not.toContain('规划链路状态');
+    s.props.planningOverlay = { nodes };
+    await nextTick();
+    expect(textOf(s.root)).toContain('数字圆点：资源聚合');
+  });
+
+  it('冻结链路的四种颜色与详情状态一致，缺失状态保留为灰色', async () => {
+    const s = await mountMap({ resourceRead: true, readonlySituation: true });
+    const { plan_id: planId, task_id: taskId } = exampleNetwork.network.identity;
+    const network = readGisNetwork(exampleNetwork.network, { planId, taskId });
+    const statuses = ['EXCELLENT', 'GOOD', 'WARNING', 'FAULT', null] as const;
+    const links = network.links.slice(0, statuses.length).map((link, index) => ({
+      ...link, planned_state: statuses[index]!,
+    }));
+    s.props.frozenNetwork = { ...network, links };
+    await nextTick();
+    expect(textOf(s.root)).toContain('冻结方案 · 链路状态（算法预测）');
+    const vectors = vector(s, 'frozen-plan-link').getSource()!.getFeatures();
+    for (const [i, color] of ['#21a366', '#21a366', '#f59e0b', '#ef5f64', '#95a2b0'].entries()) {
+      const feature = vectors.find((item) => item.get('objectId') === links[i]!.id)!;
+      expect((feature.getStyle() as Style).getStroke()!.getColor()).toBe(color + 'ff');
+      expect(mapLinkSummary(feature)?.rows.find((row) => row.label === '规划状态')).toEqual({
+        label: '规划状态', value: ['优秀', '良好', '预警', '故障', '未提供'][i], color,
+      });
+    }
+  });
+
   it('切 HTTP 后不再修改旧 Mock 图层；HTTP 忽略拓扑属性并保持 API 线选择', async () => {
     const s = await mountMap({ gis: true, topologyOpacity: 0.3 }); s.props.interferenceImpact = impact(); await nextTick();
     const former = s.layer(), affected = vector(s, 'interference-link');
@@ -942,7 +1039,7 @@ describe('GIS 正式拓扑独立透明度', () => {
     s.props.topologyOpacity = 0; await nextTick();
     expect(s.map.layers).toEqual(layers); expect(s.map.setLayers).toHaveBeenCalledTimes(paints);
     expect(former.getOpacity()).toBe(0.3); expect(affected.getOpacity()).toBe(0.3); expect(vi.getTimerCount()).toBe(0);
-    expect(textOf(s.root)).toContain('数字圆点：资源聚合'); expect(textOf(s.root)).not.toContain('链路 · 优秀');
+    expect(textOf(s.root)).toContain('数字圆点：资源聚合'); expect(textOf(s.root)).not.toContain('规划链路状态');
     // API 要素沿原 HTTP 身份入口，不让 Mock 显示参数屏蔽点击。
     const { default: ActualFeature } = await import('ol/Feature');
     click(s, new ActualFeature({ kind: 'api-planned-link', objectId: 'HTTP-LINK' }));

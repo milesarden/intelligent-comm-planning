@@ -26,26 +26,21 @@
       v-if="error"
       class="error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     >
     <template v-if="record && display">
       <h4>{{ record.name }}</h4>
       <p class="muted">数据来源：{{ diagnosisOriginLabel(record.dataOrigin) }}</p>
       <dl class="identity"
-        ><dt>报告 ID</dt><dd>{{ record.id }}</dd
-        ><dt>场景 / 版本</dt><dd>{{ record.scenarioId }} / {{ record.scenarioVersion }}</dd
-        ><dt>规划任务</dt><dd>{{ reportValue(record.network.taskId) }}</dd
-        ><dt>方案 / 版本</dt><dd>{{ record.network.id }} / {{ record.network.version }}</dd
-        ><dt>网络快照</dt><dd>{{ record.network.snapshotId }}</dd
-        ><dt>诊断任务</dt><dd>{{ reportValue(record.diagnoseTaskId) }}</dd
-        ><dt>影响任务</dt><dd>{{ reportValue(record.impactTaskId) }}</dd
+        ><dt>场景版本</dt><dd>{{ record.scenarioVersion }}</dd
+        ><dt>方案</dt><dd>{{ record.network.name }} · {{ record.network.version }}</dd
         ><dt>完成时间</dt><dd>{{ reportValue(record.completedAt) }}</dd></dl
       >
       <div
         class="source"
         role="status"
         ><strong>{{ refreshing ? '来源正在重新核实' : diagnosisLabel(record.source.state) }}</strong
-        ><p v-if="!refreshing">{{ record.source.reasons.join('；') || '服务未提供其他来源说明' }}</p
+        ><p v-if="!refreshing">{{ uiVisibleText(record.source.reasons.join('；') || '服务未提供其他来源说明') }}</p
         ><small>来源状态说明所绑定网络的有效性，不表示最新诊断或实时故障。</small></div
       >
       <h4>完整影响统计</h4>
@@ -101,7 +96,7 @@
           >{{ diagnosisLabel(row.affectType) }} /
           {{ row.level === null ? '未提供等级' : diagnosisLabel(row.level) }} /
           {{ diagnosisLabel(row.state) }}</p
-        ><p>{{ reportValue(row.reason) }}</p
+        ><p>{{ uiVisibleText(reportValue(row.reason)) }}</p
         ><small>备用路径：{{ row.detourRoute.join(' → ') || '未提供' }}</small></article
       >
       <h4>受影响链路 · 当前显示 {{ impact.links.length }} 项</h4>
@@ -124,7 +119,7 @@
         ><p
           >{{ row.level === null ? '未提供等级' : diagnosisLabel(row.level) }} /
           {{ diagnosisLabel(row.state) }}</p
-        ><p>{{ reportValue(row.reason) }}</p
+        ><p>{{ uiVisibleText(reportValue(row.reason)) }}</p
         ><small
           >带宽损失：{{ reportValue(row.bandwidthLossKbps) }} kbps · 主干：{{
             row.isBackbone === null ? '未提供' : row.isBackbone ? '是' : '否'
@@ -138,7 +133,7 @@
         v-for="path in impact.paths ?? []"
         :key="path.id"
         ><strong>{{ diagnosisLabel(path.level) }} · {{ path.faultKey }}</strong
-        ><p>{{ path.reason }}</p
+        ><p>{{ uiVisibleText(path.reason) }}</p
         ><ol
           ><li
             v-for="(step, i) in path.steps"
@@ -146,8 +141,8 @@
             ><button
               class="text-link"
               :onClick="selectRow(step.objectType, step.objectId)"
-              >{{ diagnosisLabel(step.objectType) }} {{ step.objectId }}</button
-            ><p>{{ step.reason }}</p></li
+              >{{ diagnosisLabel(step.objectType) }} {{ uiVisibleText(step.objectId) }}</button
+            ><p>{{ uiVisibleText(step.reason) }}</p></li
           ></ol
         ></article
       >
@@ -163,7 +158,7 @@
         ><button
           class="text-link"
           :onClick="selectRow(row.objectType, row.objectId, 'fault')"
-          >定位{{ diagnosisLabel(row.objectType) }} {{ row.objectId }}</button
+          >定位{{ diagnosisLabel(row.objectType) }} {{ uiVisibleText(row.objectId) }}</button
         ><p>{{ diagnosisLabel(row.faultType) }}</p
         ><small>发生时间：{{ reportValue(row.occurTime) }}</small></article
       >
@@ -171,7 +166,7 @@
         v-if="selected"
         class="frozen-detail"
         aria-label="冻结对象详情"
-        ><h4>{{ diagnosisLabel(selected.target.objectType) }} {{ selected.target.objectId }}</h4>
+        ><h4>{{ diagnosisLabel(selected.target.objectType) }} {{ uiVisibleText(selected.target.objectId) }}</h4>
         <template v-if="selected.device"
           ><p>所属节点：{{ selected.device.stationId }} · 型号：{{ selected.device.modelId }}</p
           ><p
@@ -198,7 +193,7 @@
         <p v-if="selected.nodeImpact || selected.linkImpact"
           >关联影响：{{ diagnosisLabel((selected.nodeImpact || selected.linkImpact)!.level) }} /
           {{ diagnosisLabel((selected.nodeImpact || selected.linkImpact)!.state) }} ·
-          {{ (selected.nodeImpact || selected.linkImpact)!.reason }}</p
+          {{ uiVisibleText((selected.nodeImpact || selected.linkImpact)!.reason) }}</p
         >
         <p
           v-else
@@ -219,7 +214,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed } from 'vue';
 import { diagnosisLabel, reportValue } from '../reports/diagnosis-report';
 import { diagnosisOriginLabel } from '../services/diagnosis-presentation';

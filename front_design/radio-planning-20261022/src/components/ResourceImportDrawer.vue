@@ -33,13 +33,13 @@
       <p
         v-if="editor.importKind === 'topology_links'"
         class="readonly-note"
-        >UTF-8 CSV 或候选专用 XLSX；≤5 MiB、≤5000
+        >UTF-8 CSV 或候选专用 XLSX；≤5 MB、≤5000
         行。按链路编号新增或更新，未出现的记录保留。两端站点和设备需已存在或先应用资源草稿；结果来自文件，页面不计算。</p
       >
       <p
         v-else
         class="readonly-note"
-        >UTF-8 CSV 或 XLSX；≤5 MiB、合计≤5000 行。CSV 设备示例需先有对应站点。XLSX
+        >UTF-8 CSV 或 XLSX；≤5 MB、合计≤5000 行。CSV 设备示例需先有对应站点。XLSX
         同批校验节点引用；日期请用带时区文本。</p
       >
       <input
@@ -65,7 +65,7 @@
         v-if="localError || editor.error"
         class="error"
         role="alert"
-        >{{ localError || editor.error }}</p
+        >{{ uiVisibleText(localError || editor.error) }}</p
       >
     </div>
     <div
@@ -90,7 +90,7 @@
             v-on="{ click: rowIssueAction(issue) }"
             >{{ issue.sheet || '资源' }} · 第 {{ issue.row ?? '—' }} 行</button
           ><span v-else>{{ issue.sheet || '资源' }} · 第 {{ issue.row ?? '—' }} 行</span> ·
-          {{ issue.objectId }} / {{ issue.field }}：{{ issue.message
+          {{ uiVisibleText(issue.objectId) }} / {{ issue.field }}：{{ uiVisibleText(issue.message)
           }}<small
             v-if="!previewRow(issue)"
             class="unlocated"
@@ -102,7 +102,7 @@
         v-if="locationNotice"
         class="readonly-note"
         role="status"
-        >{{ locationNotice }}</p
+        >{{ uiVisibleText(locationNotice) }}</p
       >
       <!-- 来源疑点只作提示，不能把外部参考静默修正或当作当前评估。 -->
       <ul
@@ -111,8 +111,8 @@
         ><li
           v-for="(warning, i) in editor.importPreview.warnings"
           :key="i"
-          >来源提示 · {{ warning.sheet }} 第 {{ warning.row ?? '—' }} 行 ·
-          {{ warning.objectId }}：{{ warning.message }}</li
+          >来源提示 · {{ uiVisibleText(warning.sheet) }} 第 {{ uiVisibleText(warning.row ?? '—') }} 行 ·
+          {{ uiVisibleText(warning.objectId) }}：{{ uiVisibleText(warning.message) }}</li
         ></ul
       >
       <details
@@ -166,6 +166,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { nextTick, ref, toRaw, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useResourceEditStore } from '../stores/resource-edit';
@@ -251,7 +252,7 @@ async function choose(event: Event) {
   editor.importPreview = null;
   editor.importFile = null;
   if (file.size > RESOURCE_MAX_FILE_BYTES) {
-    localError.value = '单文件最多 5 MiB';
+    localError.value = '单文件最多 5 MB';
     return;
   }
   reading.value = true;

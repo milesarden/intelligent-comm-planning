@@ -1,7 +1,7 @@
 <template>
   <div
     class="map-wrap"
-    :class="{ compact, picking, 'readonly-situation': readonlySituation }"
+    :class="{ compact, picking, 'readonly-situation': readonlySituation, 'coverage-dark-terrain': darkTerrain && coverageAnalysis }"
   >
     <!-- 地图本体可直接获得键盘焦点，沿用 OpenLayers 的平移和缩放，不自动抢焦点。 -->
     <div
@@ -15,6 +15,8 @@
       @pointerleave="
         clearPickHover();
         clearHoverPreview();
+        clearCursorStatus();
+        cursorPower = null;
       "
       :aria-label="
         readonlySituation ? 'GIS态势地图，可拖动和缩放；移动光标查看节点、设备与覆盖，此页只读' : resourceRead
@@ -23,13 +25,30 @@
       "
     />
     <canvas v-if="gisSurface && radioWaves && !picking" ref="radioWaveCanvas" class="gis-radio-waves" aria-hidden="true" />
+    <details v-if="coverageAnalysis" class="coverage-analysis-controls">
+      <summary class="btn small">覆盖分析显示</summary>
+      <div class="coverage-analysis-panel">
+        <SituationCoverageLegend :overlay="frozenCoverage ?? null" />
+        <label><input  :checked="darkTerrain" @change="darkTerrain = ($event.target as HTMLInputElement).checked" type="checkbox" />深色地形</label>
+        <label><input  :checked="analysisLinksVisible" @change="analysisLinksVisible = ($event.target as HTMLInputElement).checked" type="checkbox" />显示规划链路</label>
+        <span>覆盖透明度 {{ Math.round(coverageAlpha * 100) }}%</span>
+        <AppRangeSlider v-model="coverageAlpha" label="覆盖透明度" />
+        <span>规划链路透明度 {{ Math.round(analysisLinksAlpha * 100) }}%</span>
+        <AppRangeSlider v-model="analysisLinksAlpha" label="规划链路透明度" :disabled="!analysisLinksVisible" />
+      </div>
+    </details>
+    <div v-if="coverageAnalysis && cursorPower !== null" class="coverage-point-power">
+      栅格预测接收功率 {{ cursorPower.toFixed(1) }} dBm
+    </div>
     <GisHoverPreview
       v-if="hoverSummary && hoverPosition"
       :summary="hoverSummary"
       :position="hoverPosition"
       :readonly="readonlySituation"
     />
-    <div v-if="readonlySituation" class="situation-area-caption">规划区域为120kmx120km</div>
+    <p v-if="terrainRenderError" class="elevation-tile-warning" role="status">
+      部分地形瓦片未能加载。
+    </p>
     <div
       v-if="picking"
       :key="gisPick?.key"
@@ -66,8 +85,8 @@
     </div>
     <div v-if="!readonlySituation" class="map-caption" :class="{ 'with-terrain': !!terrainBasemap }"
       ><span class="map-dot" /> WGS84
-      <span>{{ mapCaption ?? (terrainBasemap ? 'DEM 地形' : gisSurface || resourceRead ? '本地道路底图' : '本地演示地图') }}</span
-      ><span v-if="terrainRenderError" role="status" class="terrain-error">地形图片显示失败；站点和链路仍可浏览。</span
+      <span>{{ mapCaption ?? (terrainBasemap?.pyramid ? '分级高程底图' : terrainBasemap ? 'DEM 地形' : gisSurface || resourceRead ? '本地道路底图' : '本地演示地图') }}</span
+      ><span v-if="terrainRenderError" role="status" class="terrain-error">部分地形数据未能加载。</span
       ><span
         v-if="showRoads && roadState === 'loading'"
         role="status"
@@ -108,7 +127,7 @@
     <div
       v-if="interferenceGeometryNotice"
       class="map-error" role="alert"
-      >{{ interferenceGeometryNotice }}</div>
+      >{{ uiVisibleText(interferenceGeometryNotice) }}</div>
     <div
       v-if="showRoads && roadState === 'error'"
       class="map-error"
@@ -149,9 +168,9 @@
       "
       class="map-error"
       >{{
-        coverageImage.loading.value || rasterRenderState === 'loading'
+        uiVisibleText(coverageImage.loading.value || rasterRenderState === 'loading'
           ? '覆盖图层加载中…'
-          : coverageImage.error.value || '覆盖 PNG 显示失败'
+          : coverageImage.error.value || '覆盖 PNG 显示失败')
       }}{{
         planningOverlay.coverage.contour?.features.length
           ? ' 已保留覆盖轮廓。'
@@ -163,9 +182,26 @@
         >重试覆盖图片</button
       ></div
     >
+    <section
+      v-if="linkPopup"
+      ref="linkPopupElement"
+      class="map-link-popup"
+      :style="linkPopupPosition"
+      aria-label="地图链路详情"
+    >
+      <header><strong>链路 {{ linkPopup.id }}</strong><button type="button" class="btn small" aria-label="关闭链路详情" @click="clearLinkPopup">×</button></header>
+      <dl>
+        <template v-for="row in linkPopup.rows" :key="row.label">
+          <dt>{{ row.label }}</dt>
+          <dd><i v-if="row.color" class="link-status-swatch" aria-hidden="true" :style="{ backgroundColor: row.color }" />{{ row.value }}</dd>
+        </template>
+      </dl>
+    </section>
+    <!-- 展开只改变说明显示，不操作地图或业务图层。 -->
+    <div class="map-info-dock">
     <div
-      v-if="planningOverlay?.coverage?.rasterPng"
-      class="coverage-legend"
+      v-if="planningOverlay?.coverage?.rasterPng && !frozenCoverage"
+      class="coverage-legend" title="历史图层未提供逐格接收功率"
       ><span>场强 / dBμV/m</span
       ><span
         v-for="c in planningOverlay.coverage.rasterPng.colormap"
@@ -175,28 +211,21 @@
         />{{ c.value_dbuvm }}</span
       ></div
     >
-    <!-- 仅态势页启用折叠入口；展开只改变说明显示，不操作地图或业务图层。 -->
-    <button
-      v-if="collapsibleLegend && (!resourceRead || richScene)"
-      class="map-legend-toggle btn small"
-      :aria-expanded="legendOpen"
-      :aria-label="legendOpen ? '收起地图图例' : '展开地图图例'"
-      @click="legendOpen = !legendOpen"
-      ><i class="pi pi-list" />图例<i
-        class="pi"
-        :class="legendOpen ? 'pi-angle-down' : 'pi-angle-up'"
-    /></button>
     <div
       v-if="interferenceProjection"
       class="map-legend"
       ><span>干扰影响 · 模型预测</span><span>{{ interferenceProjection.phase === 'PREVIEW' ? '措施预览' : '措施前' }}</span><span>黄色：冻结干扰源</span><span>灰色：未提供受扰等级</span></div>
+    <template v-else-if="frozenNetwork || (!fullScene && planningOverlay?.links)">
+      <div
+        v-if="topologyShown && (apiLinkLegend || frozenNetwork?.links.length) && (!collapsibleLegend || legendOpen)"
+        class="map-legend link-map-legend"
+        :class="{ 'collapsible-legend': collapsibleLegend }"
+      >
+        <MapLinkLegend :title="frozenNetwork ? '冻结方案 · 链路状态（算法预测）' : '规划链路状态'" />
+      </div>
+    </template>
     <div
-      v-else-if="frozenNetwork"
-      class="map-legend"
-      ><span>冻结方案 · 算法预测</span><span><b class="normal" />冻结状态正常</span><span><b class="offline" />灰色：状态／告警未提供或离线</span><span>虚线：备用链路</span></div
-    >
-    <div
-      v-else-if="resourceRead && !richScene"
+      v-else-if="resourceRead && !richScene && (!collapsibleLegend || legendOpen)"
       class="map-legend"
       ><span>数字圆点：资源聚合</span><span><b class="normal" />正常</span
       ><span><b class="warn" />告警 / 生效干扰源</span><span><b class="fault" />故障</span
@@ -309,17 +338,9 @@
         >
       </template>
       <!-- 链路线段与节点圆点分开展示，图例随已有图层开关显隐。 -->
-      <template v-if="topologyShown && links.length">
+      <template v-if="topologyShown && (links.length || planningOverlay?.links?.length)">
         <span v-if="topologySimplified && !gisLegend">拓扑已简化</span>
-        <span
-          v-for="(status, key) in LINK_STATUS_STYLES"
-          :key="key"
-          ><i
-            class="link-key"
-            :style="{ borderTopColor: status.color, borderTopWidth: `${status.width}px` }"
-          />链路 · {{ status.label }}</span
-        >
-        <span v-if="links.some((link) => link.backup)"><i class="link-key dashed" />备用链路</span>
+        <MapLinkLegend />
       </template>
       <span v-if="showCandidates && candidateWorkset?.length"
         ><i class="link-key candidate" />候选链路 · 非当前评估</span
@@ -348,6 +369,11 @@
           class="link-key demand-key"
         />{{ gisLegend ? '任务需求' : '┄ 任务需求' }}</span
       >
+      <template v-if="diagnosisLinkStates">
+        <span v-for="(status, key) in DIAGNOSIS_LINK_STYLES" :key="key">
+          <i class="link-key" :style="{ borderTopColor: status.color, borderTopWidth: `${status.width}px` }" />诊断 · {{ status.label }}
+        </span>
+      </template>
       <!-- 注入场景图例与设备运行状态、影响等级各自表达。 -->
       <template v-if="diagnosisFaults.length"
         ><span
@@ -385,10 +411,31 @@
         ><b :style="{ background: item.color }" />诊断影响区域 · {{ item.label }}</span
       >
     </div>
+    <button
+      v-if="collapsibleLegend && (fullScene || readonlySituation || frozenNetwork || (apiLinkLegend && topologyShown))"
+      type="button"
+      class="map-legend-toggle btn small"
+      :aria-expanded="legendOpen"
+      :aria-label="legendOpen ? '收起地图图例' : '展开地图图例'"
+      @click="legendOpen = !legendOpen"
+      ><i class="pi pi-list" />图例<i
+        class="pi"
+        :class="legendOpen ? 'pi-angle-down' : 'pi-angle-up'"
+    /></button>
+      <div class="map-status-line">
+    <div class="map-cursor-status" role="group" aria-label="光标经纬度与海拔">
+      <span>经度 <b>{{ cursorStatus?.coordinate[0].toFixed(6) ?? '—' }}</b><span v-if="cursorStatus">°</span></span>
+      <span>纬度 <b>{{ cursorStatus?.coordinate[1].toFixed(6) ?? '—' }}</b><span v-if="cursorStatus">°</span></span>
+      <span>海拔 <b>{{ cursorStatus?.metres == null ? '—' : cursorStatus.metres.toLocaleString('zh-CN') + ' m' }}</b></span>
+    </div>
+    <div v-if="readonlySituation" class="situation-area-caption">规划区域为120kmx120km</div>
+      </div>
+    </div>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { uiVisibleText } from '../services/ui-copy';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { unByKey } from 'ol/Observable';
 import type { EventsKey } from 'ol/events';
 import type {
@@ -426,7 +473,7 @@ import {
   gisDeviceSummary,
   type GisDeviceMapFrame,
 } from '../maps/gis-device-display';
-import { LINK_STATUS_STYLES } from '../config/link-status';
+import MapLinkLegend from './MapLinkLegend.vue';
 import { createFaultPulse, shouldDisplayLink, type LinkDisplayState } from '../maps/link-display';
 import type { InterferenceImpact } from '../types/interference';
 import {
@@ -435,10 +482,22 @@ import {
   interferenceColors,
 } from '../maps/interference-layers';
 import Map from 'ol/Map';
+import { guardMapDrag } from '../maps/map-drag-release';
 import View from 'ol/View';
 import Feature from 'ol/Feature';
+import LineString from 'ol/geom/LineString';
+import VectorLayer from 'ol/layer/Vector';
+import VectorSource from 'ol/source/Vector';
+import { mapLinkSummary } from '../maps/link-summary';
+import { DIAGNOSIS_LINK_STYLES, type DiagnosisLinkStates } from '../config/link-status';
 import ImageLayer from 'ol/layer/Image';
 import ImageStatic from 'ol/source/ImageStatic';
+import TileLayer from 'ol/layer/Tile';
+import XYZ from 'ol/source/XYZ';
+import { createXYZ } from 'ol/tilegrid';
+import { transformExtent } from 'ol/proj';
+import { intersects } from 'ol/extent';
+import { createElevationSampler } from '../services/elevation-pyramid';
 import type { TerrainBasemap } from '../services/terrain-basemap';
 import { defaults, ScaleLine } from 'ol/control';
 import { boundingExtent } from 'ol/extent';
@@ -446,7 +505,7 @@ import { resourceReadLayer, resourceViewport } from '../maps/resource-read-layer
 import { Style, Stroke, Circle as CircleStyle } from 'ol/style';
 import { planningApiLayer, type PlanningMapOverlay } from '../maps/planning-api-layers';
 import { gisPlanLayer } from '../maps/gis-plan-layers';
-import { interferenceWorkbenchLayer, workbenchCoordinates, workbenchMapKey } from '../maps/interference-workbench-layers';
+import { interferenceWorkbenchDisplayLayers, workbenchCoordinates, workbenchMapKey } from '../maps/interference-workbench-layers';
 import type { MapProjection } from '../types/interference-workbench';
 import type { GisNetwork } from '../types/gis-plan';
 import { coverageLayers, type CoverageImageState } from '../maps/coverage-layers';
@@ -457,6 +516,8 @@ import {
 } from '../maps/mock-coverage-layers';
 import type { CoverageDisplay, PlanningCoverage } from '../types/coverage';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
+import SituationCoverageLegend from './SituationCoverageLegend.vue';
+import AppRangeSlider from './AppRangeSlider.vue';
 import { frozenCoverageLayer, frozenCoverageDeviceLayer } from '../maps/frozen-coverage-layers';
 import { createGisDeviceStatusLayer, observeGisDeviceStatusRender, type GisDeviceStatusOverlay, type GisDeviceStatusRender } from '../maps/gis-device-status-layer';
 import type { DeviceCoverageOverlay } from '../types/device-coverage';
@@ -548,6 +609,7 @@ const props = withDefaults(
     selectedLinkId?: string;
     selectLinks?: boolean;
     diagnosisFaults?: FaultInput[];
+    diagnosisLinkStates?: DiagnosisLinkStates;
     diagnosisRegions?: DiagnosisRegion[];
     diagnosisPaths?: DiagnosisPropagationPath[];
     diagnosisDevices?: Device[];
@@ -614,7 +676,6 @@ const emit = defineEmits<{
   selectFrozenLink: [id: string];
   selectFrozenDemand: [id: string];
   selectFrozenDevice: [id: string];
-  hoverFrozenDevices: [ids: string[]];
   deviceStatusRendered: [value: GisDeviceStatusRender];
   selectPlanningCandidate: [selection: CandidateSelection];
   gisPick: [result: GisPickResult];
@@ -677,6 +738,7 @@ let candidatePress: CandidatePress | undefined;
 const candidateClicks = new WeakMap<object, CandidatePress>();
 // 仅按展示上下文选择图例，不按 Mock／HTTP 分流。
 const fullScene = computed(() => !props.resourceRead || props.richScene);
+const apiLinkLegend = computed(() => !fullScene.value && !!props.planningOverlay?.links?.length);
 const gisLegend = computed(() => !!props.gisSurface && fullScene.value);
 const visibleStationLegend = computed(() => props.showNodes && props.stations.length > 0);
 const gisStatusLegend = computed(
@@ -690,7 +752,10 @@ const manualStationLegend = computed(
     !!devicePointFrame.value?.points.some((point) => point.manualStation),
 );
 const devicePointFrame = computed(() => (fullScene.value ? props.gisDeviceFrame : undefined));
-const devicePointSummary = computed(() => gisDeviceSummary(devicePointFrame.value?.points ?? []));
+const devicePointSummary = computed(() => {
+  const frame = devicePointFrame.value;
+  return gisDeviceSummary(frame?.points.filter(point => frame.settings[point.deviceClass].opacity > 0) ?? []);
+});
 // GIS 区域控制独立接入，其他页面继续使用共用显隐设置。
 const gisLayers = computed(() => (fullScene.value ? props.gisResultLayers : undefined));
 // 显式接入拓扑透明度后，链路与高亮使用同一显示偏好。
@@ -816,6 +881,7 @@ const coverageImage = usePlanningCoverage(
   () => props.planningContext,
 );
 let map: Map | undefined;
+let releaseDragGuard: (() => void) | undefined;
 let radioWaveOverlay: ReturnType<typeof createRadioWaveOverlay> | undefined;
 let radioWaveRenderListener: EventsKey | undefined;
 function refreshRadioWavePoints() {
@@ -858,6 +924,56 @@ let hoverTimer: ReturnType<typeof setTimeout> | undefined,
 let hoverAlive = true;
 const hoverViewListeners: EventsKey[] = [];
 const hoverEnabled = computed(() => !!props.hoverPreview && !props.picking);
+const linkPopup = ref<ReturnType<typeof mapLinkSummary>>(null);
+const linkPopupElement = ref<HTMLElement>();
+const linkPopupPosition = ref<Record<string, string>>({});
+const linkOutline = new VectorLayer({
+  source: new VectorSource<Feature<LineString>>(),
+  zIndex: 70,
+});
+let linkPopupAnchor: number[] | undefined;
+function clearLinkPopup() {
+  if (linkPopup.value) map?.removeLayer(linkOutline);
+  linkPopup.value = null;
+  linkPopupAnchor = undefined;
+  linkOutline.getSource()?.clear();
+}
+function positionLinkPopup() {
+  if (!linkPopupAnchor || !map || !host.value || !linkPopupElement.value) return;
+  const pixel = map.getPixelFromCoordinate(linkPopupAnchor);
+  const { clientWidth, clientHeight } = host.value;
+  const { offsetWidth, offsetHeight } = linkPopupElement.value;
+  const inMap = pixel && pixel[0] >= 0 && pixel[0] <= clientWidth && pixel[1] >= 0 && pixel[1] <= clientHeight;
+  if (!inMap) {
+    linkPopupPosition.value = { visibility: 'hidden' };
+    return;
+  }
+  const left = Math.max(8, Math.min(pixel[0] + 12, clientWidth - offsetWidth - 8));
+  const top = Math.max(8, Math.min(pixel[1] - offsetHeight - 12, clientHeight - offsetHeight - 8));
+  linkPopupPosition.value = { left: `${left}px`, top: `${top}px` };
+}
+function showLinkPopup(feature: Feature, coordinate: number[]) {
+  const geometry = feature.getGeometry();
+  if (!(geometry instanceof LineString) || !coordinate?.every(Number.isFinite)) return false;
+  const summary = mapLinkSummary(feature, props.diagnosisLinkStates?.[feature.get('objectId')]);
+  if (!summary) return false;
+  clearHoverPreview();
+  linkPopup.value = summary;
+  linkPopupAnchor = geometry.getClosestPoint(coordinate);
+  linkPopupPosition.value = { visibility: 'hidden' };
+  const source = linkOutline.getSource();
+  source?.clear();
+  const selected = new Feature(geometry.clone());
+  const lineDash = summary.dash ? [7, 5] : undefined;
+  selected.setStyle([
+    new Style({ stroke: new Stroke({ color: '#e8f4ff', width: 8, lineDash, lineCap: 'butt' }) }),
+    new Style({ stroke: new Stroke({ color: summary.color, width: 4, lineDash, lineCap: 'butt' }) }),
+  ]);
+  source?.addFeature(selected);
+  map?.addLayer(linkOutline);
+  void nextTick(positionLinkPopup);
+  return true;
+}
 function clearHoverPreview() {
   hoverSerial++;
   clearTimeout(hoverTimer);
@@ -922,9 +1038,9 @@ function moveHoverPreview(pixel: number[], dragging: boolean) {
       token === hoverSerial &&
       hoverEnabled.value &&
       owner === props.hoverPreview?.key
-    )
-      { hoverSummary.value = summary;
-        if(props.readonlySituation)emit('hoverFrozenDevices',summary.deviceIds??[]); }
+    ) {
+      hoverSummary.value = summary;
+    }
   }, 200);
 }
 watch([() => props.hoverPreview, () => props.picking], clearHoverPreview, {
@@ -1003,6 +1119,34 @@ let observer: ResizeObserver | undefined;
 let lastViewportKey = '';
 let resizeFrame: number | undefined;
 let lastSize = '';
+const coverageAnalysis = computed(() => !!props.frozenCoverage && (!props.frozenNetwork || props.showCoverage) && !fullScene.value);
+const darkTerrain = ref(false);
+const coverageAlpha = ref(1), analysisLinksVisible = ref(true), analysisLinksAlpha = ref(0.55);
+const cursorPower = ref<number | null>(null);
+let analysisLinks: VectorLayer[] = [];
+function applyCoverageDisplay() {
+  frozenCoverageRender?.layer.setOpacity(coverageAlpha.value);
+  for (const layer of analysisLinks) {
+    const alpha = coverageAnalysis.value ? analysisLinksAlpha.value : (props.topologyOpacity ?? 1);
+    layer.setOpacity(alpha);
+    layer.setVisible((!coverageAnalysis.value || analysisLinksVisible.value) && props.showLinks && alpha > 0);
+  }
+}
+function appendAnalysisNetwork(layers: import('ol/layer/Base').default[], network: VectorLayer, kind: string) {
+  if (coverageAnalysis.value || (kind === 'frozen-plan-link' && props.topologyOpacity !== undefined)) {
+    const source = network.getSource();
+    const links = source?.getFeatures().filter(feature => feature.get('kind') === kind) ?? [];
+    if (source && links.length) {
+      source.removeFeatures(links);
+      const linkLayer = new VectorLayer({ source: new VectorSource({ features: links }), zIndex: 39 });
+      analysisLinks.push(linkLayer);
+      layers.push(linkLayer);
+    }
+  }
+  layers.push(network);
+}
+watch([coverageAlpha, analysisLinksVisible, analysisLinksAlpha, () => props.showLinks], applyCoverageDisplay);
+watch(() => props.frozenCoverage, () => { cursorPower.value = null; });
 let renderedCoverage: ReturnType<typeof coverageLayers> | null = null;
 let frozenCoverageRender:{value:FrozenCoverageOverlay;snapshot:string;planId?:string;layer:ReturnType<typeof frozenCoverageLayer>;deviceLayer:ReturnType<typeof frozenCoverageDeviceLayer>}|null=null;
 function clearFrozenCoverage(){for(const layer of frozenCoverageRender?[frozenCoverageRender.layer,frozenCoverageRender.deviceLayer]:[]){layer.getSource()?.dispose();layer.dispose();}frozenCoverageRender=null;}
@@ -1036,10 +1180,92 @@ function updateRoadClip(){
 }
 const roadClipListener=roads.on('change:extent',()=>{if(!settingRoadExtent){originalRoadExtent=roads.getExtent()?.slice();updateRoadClip();}});
 const terrainRenderError = ref(false);
-let terrainLayer: ImageLayer<ImageStatic> | null = null;
+let terrainLayer: ImageLayer<ImageStatic> | TileLayer<XYZ> | null = null;
+let elevationSampler: ReturnType<typeof createElevationSampler> | undefined;
+const cursorStatus = ref<{ coordinate: Coordinate; metres: number | null } | null>(null);
+let cursorPosition: Coordinate | undefined;
+let cursorFrame: number | undefined;
+let cursorRequest: AbortController | undefined;
+
+function clearCursorStatus() {
+  if (cursorFrame !== undefined) cancelAnimationFrame(cursorFrame);
+  cursorFrame = undefined;
+  cursorRequest?.abort();
+  cursorRequest = undefined;
+  cursorPosition = undefined;
+  cursorStatus.value = null;
+}
+
+function scheduleCursorSample() {
+  // Coalesce fast movement and keep at most one raster read in flight.
+  if (cursorFrame !== undefined || cursorRequest) return;
+  cursorFrame = requestAnimationFrame(() => {
+    cursorFrame = undefined;
+    const coordinate = cursorPosition;
+    if (coordinate) void sampleCursor(coordinate);
+  });
+}
+
+async function sampleCursor(coordinate: Coordinate) {
+  const sampler = elevationSampler;
+  if (!sampler) {
+    cursorStatus.value = { coordinate, metres: null };
+    return;
+  }
+  const request = new AbortController();
+  cursorRequest = request;
+  if (!cursorStatus.value) cursorStatus.value = { coordinate, metres: null };
+  let metres: number | null = null;
+  try {
+    metres = await sampler(coordinate[0], coordinate[1], request.signal);
+  } catch {
+    // Coordinates remain usable where the sample tile cannot be read.
+  } finally {
+    if (cursorRequest === request) {
+      cursorRequest = undefined;
+      cursorStatus.value = { coordinate, metres };
+      if (cursorPosition !== coordinate) scheduleCursorSample();
+    }
+  }
+}
+
 let terrainKey: TerrainBasemap | null = null;
 let terrainListeners: EventsKey[] = [];
+let terrainFallbackRequest: AbortController | undefined;
+let terrainFallback: TerrainBasemap | undefined;
+async function recoverTerrain(key: TerrainBasemap, failedLayer: TileLayer<XYZ>) {
+  if (!key.loadFallback || terrainFallbackRequest || terrainFallback) return;
+  const controller = new AbortController();
+  terrainFallbackRequest = controller;
+  try {
+    const fallback = await key.loadFallback(controller.signal);
+    if (controller.signal.aborted || terrainKey !== key || terrainLayer !== failedLayer) {
+      fallback.dispose();
+      return;
+    }
+    terrainFallback = fallback;
+    unByKey(terrainListeners);
+    const image = new ImageStatic({ url: fallback.url, imageExtent: fallback.extent, projection: 'EPSG:4326' });
+    terrainLayer = new ImageLayer({ source: image, className: 'ol-layer coverage-terrain-layer' });
+    terrainListeners = [image.on('imageloaderror', () => { terrainRenderError.value = true; })];
+    terrainRenderError.value = false;
+    failedLayer.getSource()?.dispose();
+    failedLayer.dispose();
+    paint();
+  } catch {
+    if (!controller.signal.aborted) terrainRenderError.value = true;
+  }
+}
+
 function clearTerrain() {
+  clearCursorStatus();
+
+
+  elevationSampler = undefined;
+  terrainFallbackRequest?.abort();
+  terrainFallbackRequest = undefined;
+  terrainFallback?.dispose();
+  terrainFallback = undefined;
   unByKey(terrainListeners);
   terrainListeners = [];
   terrainLayer?.getSource()?.dispose();
@@ -1054,8 +1280,34 @@ function updateTerrain() {
   clearFrozenCoverage();
   if (!props.terrainBasemap) return;
   terrainKey = props.terrainBasemap;
+  if (terrainKey.pyramid) {
+    const { pyramid, extent } = terrainKey;
+    const coverage = transformExtent(extent, 'EPSG:4326', 'EPSG:3857');
+    const tileGrid = createXYZ({ minZoom: pyramid.minZoom, maxZoom: pyramid.maxZoom });
+    const source = new XYZ({ tileGrid, wrapX: false, tileUrlFunction: (tile) =>
+      tile && intersects(coverage, tileGrid.getTileCoordExtent(tile))
+        ? `${pyramid.url}/xyz/${tile.join('/')}.webp` : undefined,
+    });
+    const layer = new TileLayer({ source, extent: coverage, className: 'ol-layer coverage-terrain-layer' });
+    terrainLayer = layer;
+    const failed = new Set<string>();
+    terrainListeners = [
+      source.on('tileloaderror', ({ tile }) => {
+        failed.add(tile.getKey());
+        terrainRenderError.value = true;
+        if (terrainKey && terrainLayer === layer) void recoverTerrain(terrainKey, layer);
+      }),
+      source.on('tileloadend', ({ tile }) => {
+        failed.delete(tile.getKey());
+        terrainRenderError.value = failed.size > 0;
+      }),
+    ];
+    elevationSampler = createElevationSampler(pyramid, extent);
+
+    return;
+  }
   const source = new ImageStatic({ url: terrainKey.url, imageExtent: terrainKey.extent, projection: 'EPSG:4326' });
-  const layer = new ImageLayer({ source });
+  const layer = new ImageLayer({ source, className: 'ol-layer coverage-terrain-layer' });
   terrainLayer = layer;
   // 换版后移除监听；迟到的旧图事件不得影响新图层。
   terrainListeners = [source.on('imageloaderror', () => {
@@ -1068,9 +1320,55 @@ function updateTerrain() {
     layer.setVisible(true);
   })];
 }
+let renderedRegions: ReturnType<typeof regionLayer>[] = [];
+let renderedDiagnosis: (ReturnType<typeof diagnosisRegionLayer> | ReturnType<typeof diagnosisPropagationLayer>)[] = [];
+let renderedAnalysisRegion: ReturnType<typeof interferenceImpactLayers>['regions'] | undefined;
+let renderedWorkbench: ReturnType<typeof interferenceWorkbenchDisplayLayers> | undefined;
+
+function applyLayerVisibility() {
+  renderedRegions.forEach((layer, index) => {
+    const setting = gisLayers.value?.[index === 0 ? 'coverage' : 'illustration'] ?? coverageSetting.value;
+    layer.setOpacity(setting.opacity);
+    layer.setVisible(setting.visible);
+  });
+  renderedDiagnosis.forEach(layer => {
+    layer.setOpacity(diagnosisSetting.value.opacity);
+    layer.setVisible(diagnosisShown.value);
+  });
+  renderedAnalysisRegion?.setOpacity(gisLayers.value?.interference.opacity ?? props.opacity);
+  renderedAnalysisRegion?.setVisible(gisLayers.value?.interference.visible ?? props.showCoverage);
+  if (renderedWorkbench) {
+    const alpha = props.topologyOpacity ?? 1;
+    renderedWorkbench.areas.setOpacity(props.opacity);
+    renderedWorkbench.areas.setVisible(props.showCoverage && props.opacity > 0);
+    renderedWorkbench.links.setOpacity(alpha);
+    renderedWorkbench.links.setVisible(props.showLinks && alpha > 0);
+  }
+}
+
+function refreshLayerVisibility() {
+  applyLayerVisibility();
+  if (fullScene.value) {
+    updateMockCoverage();
+    updateDeviceCoverage();
+  } else updateHttpCoverage();
+}
+
 function paint() {
   if (!map) return;
+  renderedRegions = [];
+  renderedDiagnosis = [];
+  renderedAnalysisRegion = undefined;
+  if (renderedWorkbench) {
+    for (const layer of [renderedWorkbench.areas, renderedWorkbench.links, renderedWorkbench.objects]) {
+      layer.getSource()?.dispose();
+      layer.dispose();
+    }
+  }
+  renderedWorkbench = undefined;
   updateTerrain();
+  for (const layer of analysisLinks) { layer.getSource()?.dispose(); layer.dispose(); }
+  analysisLinks = [];
   const frozenLayer=updateFrozenCoverage();
   updateRoadClip();
   if(!props.readonlySituation)clearHoverPreview();
@@ -1098,8 +1396,8 @@ function paint() {
     updateLinkDisplay();
     roads.setVisible(props.showRoads);
     const layers: import('ol/layer/Base').default[] = [...(terrainLayer ? [terrainLayer] : []), roads];
-    if(frozenLayer&&frozenCoverageRender) layers.push(frozenLayer,frozenCoverageRender.deviceLayer);
-    if (props.planningOverlay?.coverage && props.showCoverage) {
+    if(frozenLayer&&frozenCoverageRender&&coverageAnalysis.value) layers.push(frozenLayer,frozenCoverageRender.deviceLayer);
+    if (!frozenLayer && props.planningOverlay?.coverage && props.showCoverage) {
       const url = coverageImage.url.value;
       if (
         !coverageKey ||
@@ -1142,26 +1440,29 @@ function paint() {
     }
     interferenceGeometryNotice.value = '';
     if (props.interferenceProjection) {
-      const layer = interferenceWorkbenchLayer(props.interferenceProjection, props.selectedId, props.selectedLinkId, props.selectedInterferenceId, { areaVisible: props.showCoverage, areaOpacity: props.opacity, linksVisible: props.showLinks, topologyOpacity: props.topologyOpacity });
-      interferenceGeometryNotice.value = layer.get('geometryNotice') ?? '';
-      layers.push(layer);
+      renderedWorkbench = interferenceWorkbenchDisplayLayers(props.interferenceProjection, props.selectedId, props.selectedLinkId, props.selectedInterferenceId);
+      interferenceGeometryNotice.value = renderedWorkbench.notice;
+      layers.push(renderedWorkbench.areas, renderedWorkbench.links, renderedWorkbench.objects);
     }
     else if (props.frozenNetwork) {
-      layers.push(gisPlanLayer(props.frozenNetwork, { node: props.selectedId, link: props.selectedLinkId, demand: props.selectedDemandId }, { linksVisible: props.showLinks, topologyOpacity: props.topologyOpacity, readonlySituation: props.readonlySituation }));
+      appendAnalysisNetwork(layers, gisPlanLayer(props.frozenNetwork, { node: props.selectedId, link: props.selectedLinkId, demand: props.selectedDemandId }, { linksVisible: props.showLinks, topologyOpacity: undefined, readonlySituation: props.readonlySituation }), 'frozen-plan-link');
       statusDevices.update(props.frozenNetwork, props.frozenDeviceStatus);
       if (statusDevices.key()) layers.push(statusDevices.layer);
     }
     else layers.push(resourceReadLayer(props.resourceFrame, props.selectedId, props.resourceSelectedKind));
     if(props.frozenNetwork&&props.showInterferences&&props.interferences.length)layers.push(interferenceLayer(props.interferences,props.selectedInterferenceId,props.readonlySituation));
     if (props.planningOverlay)
-      layers.push(
+      appendAnalysisNetwork(layers,
         planningApiLayer(props.planningOverlay, props.selectedId, props.selectedLinkId, [
           ...props.highlightStationIds,
           ...props.highlightLinkIds,
-        ]),
+        ], props.showLinks), 'api-planned-link',
       );
     if (props.planningCandidates) layers.push(planningCandidatePoints.layer);
     if (props.deploymentConstraints) layers.push(deploymentLayer.layer);
+    if (linkPopup.value) layers.push(linkOutline);
+    applyLayerVisibility();
+    applyCoverageDisplay();
     map.setLayers(layers);
     refreshRadioWavePoints();
     return;
@@ -1189,18 +1490,12 @@ function paint() {
     // 原有影响示意只按 kind 分组，不推测其属于故障还是干扰。
     const groups = splitGisRegions(regionRows);
     for (const id of ['coverage', 'illustration'] as const) {
-      const layer = regionLayer(groups[id]),
-        setting = gisLayers.value[id];
-      layer.setVisible(setting.visible);
-      layer.setOpacity(setting.opacity);
-      regionLayers.push(layer);
+      regionLayers.push(regionLayer(groups[id]));
     }
   } else {
-    const layer = regionLayer(regionRows);
-    layer.setVisible(props.showCoverage);
-    layer.setOpacity(props.opacity);
-    regionLayers.push(layer);
+    regionLayers.push(regionLayer(regionRows));
   }
+  renderedRegions = regionLayers;
   const links = linkLayer(props.links, props.stations, false, props.highlightLinkIds, linkDisplay);
   renderedLinks = links;
   // 候选只读取当前维护集合，缺失或空集合都不补入旧结果。
@@ -1221,16 +1516,13 @@ function paint() {
   roads.setVisible(props.showRoads);
   // 诊断叠加层独立于资源真实状态；默认空输入不改变原页面。
   const impacts = diagnosisRegionLayer(props.diagnosisRegions);
-  impacts.setOpacity(diagnosisSetting.value.opacity);
-  impacts.setVisible(diagnosisShown.value);
   const propagation = diagnosisPropagationLayer(
     props.diagnosisPaths,
     props.stations,
     props.diagnosisDevices,
     props.links,
   );
-  propagation.setOpacity(diagnosisSetting.value.opacity);
-  propagation.setVisible(diagnosisShown.value);
+  renderedDiagnosis = [impacts, propagation];
   const interference = interferenceLayer(props.interferences, props.selectedInterferenceId);
   interference.setVisible(props.showInterferences);
   if (props.gisPick) {
@@ -1263,8 +1555,8 @@ function paint() {
       .filter((feature) => feature.get('kind') === 'interference-node').length,
     links: analysis.linkObjects?.getSource()?.getFeatures().length ?? 0,
   };
-  analysis.regions.setOpacity(gisLayers.value?.interference.opacity ?? props.opacity);
-  analysis.regions.setVisible(gisLayers.value?.interference.visible ?? props.showCoverage);
+  renderedAnalysisRegion = analysis.regions;
+  applyLayerVisibility();
   // 公共点位沿用服务聚合，仅用同版本完整资料补充已有的人工来源样式。
   const resourceBase = props.resourceRead
     ? resourceReadLayer(props.resourceFrame, props.selectedId, props.resourceSelectedKind)
@@ -1294,6 +1586,7 @@ function paint() {
     });
   }
   map.setLayers([
+    ...(linkPopup.value ? [linkOutline] : []),
     ...(terrainLayer ? [terrainLayer] : []),
     roads,
     ...deviceCoverageLayers,
@@ -1327,6 +1620,7 @@ function paint() {
 function updateLinkDisplay() {
   linkDisplay.zoom = map?.getView().getZoom() ?? 9;
   linkDisplay.selectedLinkId = props.selectedLinkId;
+  linkDisplay.diagnosisStates = props.diagnosisLinkStates;
   // 从已生成要素检查，资源筛选或缺失端点不会因“保留故障”而被重新加入。
   const drawable =
     renderedLinks
@@ -1520,8 +1814,14 @@ onMounted(() => {
       minZoom: props.resourceRead ? 0 : 6,
       maxZoom: 17,
     }),
-    controls: props.readonlySituation ? [] : defaults({ attributionOptions: { collapsible: false } }).extend([new ScaleLine()]),
+    controls: defaults({
+      rotate: !props.readonlySituation, attribution: !props.readonlySituation,
+      zoomOptions: { zoomInTipLabel: '放大地图', zoomOutTipLabel: '缩小地图' },
+      attributionOptions: { collapsible: false },
+    }).extend(props.readonlySituation ? [] : [new ScaleLine()]),
   });
+
+  releaseDragGuard = guardMapDrag(map.getViewport(), () => map?.getView().cancelAnimations());
   syncRadioWaves();
   releaseStatusRender = observeGisDeviceStatusRender(map, statusDevices, () => props.interferenceProjection ? null : props.frozenDeviceStatus,
     value => emit('deviceStatusRendered', value));
@@ -1541,6 +1841,7 @@ onMounted(() => {
   });
   // 缩放只调整已创建图层的可见性，不重建几何或重复加载图片。
   map.getView().on('change:resolution', () => {
+
     updateLinkDisplay();
     updateMockCoverage();
     updateDeviceCoverage();
@@ -1548,7 +1849,17 @@ onMounted(() => {
   });
   paint();
   if (!props.readonlySituation) fit();
-  map.on('pointermove', (event) => moveHoverPreview(event.pixel, event.dragging));
+  map.on('pointermove', (event) => {
+    if (event.dragging || (event.originalEvent && 'buttons' in event.originalEvent && (event.originalEvent.buttons & 1) !== 0)) return;
+    cursorPosition = unprojectCoordinate(event.coordinate);
+    scheduleCursorSample();
+    if (coverageAnalysis.value && props.frozenCoverage?.display === 'field') {
+      const samples = frozenCoverageRender?.layer.getSource()?.getFeaturesAtCoordinate(event.coordinate) ?? [];
+      const values = samples.map(feature => feature.get('rx_power_dbm')).filter(Number.isFinite);
+      cursorPower.value = values.length ? Math.max(...values) : null;
+    } else cursorPower.value = null;
+    moveHoverPreview(event.pixel, event.dragging);
+  });
   map.on('movestart', clearHoverPreview);
   map.on('pointerdrag', clearHoverPreview);
   hoverViewListeners.push(
@@ -1565,7 +1876,7 @@ onMounted(() => {
     map.on('movestart', clearPickHover);
     map.on('pointerdrag', clearPickHover);
     map.on('pointermove', (event) => {
-      if (!pickAlive || event.dragging || !pickActive.value) {
+      if (!pickAlive || event.dragging || (event.originalEvent && 'buttons' in event.originalEvent && (event.originalEvent.buttons & 1) !== 0) || !pickActive.value) {
         clearPickHover();
         return;
       }
@@ -1576,9 +1887,9 @@ onMounted(() => {
   // singleclick 延迟期间可能换方案；按原始点击携带的代次核对。
   map.getViewport().addEventListener('pointerdown', captureReadPress, true);
   map.on('click', (event) => {
-    if(props.readonlySituation){moveHoverPreview(event.pixel,false);return;}
     if (event.originalEvent && readPress) readClicks.set(event.originalEvent, readPress);
     readPress = '';
+    if (props.readonlySituation) return;
     clearHoverPreview();
     if (props.gisPick) {
       if (event.originalEvent)
@@ -1589,8 +1900,18 @@ onMounted(() => {
       candidateClicks.set(event.originalEvent, candidatePress);
     candidatePress = undefined;
   });
+  map.on('postrender', positionLinkPopup);
   map.on('singleclick', (event) => {
-    if(props.readonlySituation)return;
+    clearLinkPopup();
+    if (props.readonlySituation) {
+      if (event.originalEvent && readClicks.get(event.originalEvent) === readOwner()) {
+        map?.forEachFeatureAtPixel(event.pixel, (feature) => {
+          if (feature.get('kind') === 'frozen-plan-link' && feature.get('snapshot') === props.frozenNetwork?.identity.snapshot_id)
+            return showLinkPopup(feature as Feature, event.coordinate) || undefined;
+        }, { hitTolerance: 4 });
+      }
+      return;
+    }
     const press = event.originalEvent && pickClicks.get(event.originalEvent);
     if (props.gisPick && (props.picking || press?.picking)) {
       if (
@@ -1627,7 +1948,10 @@ onMounted(() => {
         if (!event.originalEvent || readClicks.get(event.originalEvent) !== readOwner() || feature.get('owner') !== readOwner()) return true;
         const id = feature.get('objectId');
         if (frozenKind === 'workbench-node') emit('selectFrozenNode', id);
-        if (frozenKind === 'workbench-link') emit('selectFrozenLink', id);
+        if (frozenKind === 'workbench-link') {
+          showLinkPopup(feature as Feature, event.coordinate);
+          emit('selectFrozenLink', id);
+        }
         if (frozenKind === 'workbench-source') emit('selectInterference', id);
         return frozenKind === 'workbench-area' ? undefined : true;
       }
@@ -1636,7 +1960,10 @@ onMounted(() => {
         if (feature.get('snapshot') !== props.frozenNetwork?.identity.snapshot_id) return true;
         const id = feature.get('objectId');
         if (frozenKind === 'frozen-plan-node') emit('selectFrozenNode', id);
-        if (frozenKind === 'frozen-plan-link') emit('selectFrozenLink', id);
+        if (frozenKind === 'frozen-plan-link') {
+          showLinkPopup(feature as Feature, event.coordinate);
+          emit('selectFrozenLink', id);
+        }
         if (frozenKind === 'frozen-plan-demand') emit('selectFrozenDemand', id);
         return true;
       }
@@ -1659,6 +1986,7 @@ onMounted(() => {
             ?.hasFeature(feature as Feature<import('ol/geom/LineString').default>)
         )
           return undefined;
+        showLinkPopup(feature as Feature, event.coordinate);
         emit('selectCandidateLink', feature.get('objectId'));
         return true;
       }
@@ -1675,6 +2003,8 @@ onMounted(() => {
         return true;
       }
       if (feature.get('kind') === 'api-planned-link') {
+        if (!props.showLinks) return undefined;
+        showLinkPopup(feature as Feature, event.coordinate);
         emit('selectLink', feature.get('objectId'));
         return true;
       }
@@ -1692,6 +2022,7 @@ onMounted(() => {
       }
       if (feature.get('kind') === 'interference-link') {
         if (topologyEnabled.value && !topologyShown.value) return undefined;
+        showLinkPopup(feature as Feature, event.coordinate);
         emit('selectLink', feature.get('objectId'));
         return true;
       }
@@ -1707,8 +2038,10 @@ onMounted(() => {
         emit('selectFault', feature.get('objectType'), feature.get('objectId'));
         return true;
       }
-      if (props.selectLinks && feature.get('kind') === 'planned-link') {
+      if (feature.get('kind') === 'planned-link') {
         if (topologyEnabled.value && !topologyShown.value) return undefined;
+        const opened = showLinkPopup(feature as Feature, event.coordinate);
+        if (!props.selectLinks) return opened || undefined;
         emit('selectLink', feature.get('objectId'));
         return true;
       }
@@ -1725,7 +2058,7 @@ onMounted(() => {
             { padding: [70, 70, 70, 70], maxZoom: 14, duration: 250 },
           );
       return true;
-    });
+    }, { hitTolerance: 4 });
   });
   observer = new ResizeObserver(() => {
     const element = host.value;
@@ -1759,7 +2092,6 @@ watch(
     coverageImage.url.value,
     props.mockCoverage,
     props.deviceCoverageActive,
-    props.deviceCoverages,
     props.stations,
     props.interferenceImpact,
     props.interferences,
@@ -1775,6 +2107,7 @@ watch(
     props.selectedId,
     props.selectedLinkId,
     props.diagnosisFaults,
+    props.diagnosisLinkStates,
     props.diagnosisRegions,
     props.diagnosisPaths,
     props.diagnosisDevices,
@@ -1787,17 +2120,26 @@ watch(
     props.showNodes,
     props.showLinks,
     props.showCoverage,
-    props.gisResultLayers,
-    props.gisDeviceFrame,
+    !!props.gisResultLayers,
     props.showCandidates,
-    props.opacity,
   ],
   paint,
   { deep: true },
 );
+// 区分覆盖素材变化和显示参数，拖动透明度只更新现有图层。
+watch(() => props.deviceCoverages.map(row => [row.sample, row.representation]), (rows, previous) => {
+  if (rows.length !== previous.length || rows.some(([sample, mode], index) =>
+    sample !== previous[index][0] || mode !== previous[index][1])) paint();
+});
+watch(() => [props.opacity, props.gisResultLayers, props.deviceCoverages.map(row => [row.visible, row.opacity])],
+  refreshLayerVisibility, { deep: true });
 // 显示偏好只更新已有图层，保留图片源与当前业务快照。
 // 冻结覆盖是不可变大快照，不加入旧深监听，避免遍历每个原生采样点。
 watch(()=>props.frozenCoverage,paint);
+watch(devicePointFrame, (frame, previous) => {
+  if (!!frame !== !!previous) paint();
+  else devicePoints.update(frame);
+});
 watch(() => [props.gisSurface, props.radioWaves, props.picking, radioWaveCanvas.value], syncRadioWaves, { flush: 'post' });
 watch(() => props.frozenDeviceStatus, updateStatusDevices);
 watch(
@@ -1825,6 +2167,7 @@ watch(
     // 接入方式变化才需拆分／合并；普通滑块调整复用现有图层。
     if (fullScene.value && (value === undefined) !== (previous === undefined)) paint();
     else if (topologyEnabled.value) updateLinkDisplay();
+    else { applyLayerVisibility(); applyCoverageDisplay(); }
   },
 );
 watch(() => props.coverageDisplay, updateHttpCoverage);
@@ -1841,10 +2184,21 @@ watch(
 );
 watch(() => props.selectedInterferenceId, locate);
 function escape(event: KeyboardEvent) {
-  if (event.key === 'Escape') clearHoverPreview();
+  if (event.key === 'Escape') {
+    clearHoverPreview();
+    clearLinkPopup();
+  }
   if (props.picking && event.key === 'Escape') pickControls.value.cancel();
 }
 onMounted(() => window.addEventListener('keydown', escape));
+watch(() => [
+  props.frozenNetwork?.identity.snapshot_id, props.planningOverlay?.snapshotId,
+  props.interferenceProjection && workbenchMapKey(props.interferenceProjection), props.terrainBasemap,
+  props.showLinks, props.showCandidates, props.picking, props.links, props.candidateWorkset,
+  props.diagnosisLinkStates,
+], (current, previous) => {
+  if (current.some((item, index) => item !== previous[index])) clearLinkPopup();
+});
 watch(() => props.selectedLinkId, locate);
 watch(() => props.selectedCandidateLinkId, locate);
 defineExpose({
@@ -1861,6 +2215,7 @@ defineExpose({
   retryDeviceCoverage,
 });
 onBeforeUnmount(() => {
+  clearLinkPopup();
   stopRadioWaves();
   hoverAlive = false;
   clearHoverPreview();
@@ -1889,17 +2244,44 @@ onBeforeUnmount(() => {
   unByKey(roadClipListener);
   roadManager.dispose();
   clearTerrain();
+
+
   clearFrozenCoverage();
+  for (const layer of analysisLinks) { layer.getSource()?.dispose(); layer.dispose(); }
+  analysisLinks = [];
   map?.getViewport().removeEventListener('pointerdown', captureReadPress, true);
+  releaseDragGuard?.();
   map?.dispose();
 });
 </script>
 <style scoped>
+.map-cursor-status {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 9px;
+  max-width: calc(100% - 24px);
+  padding: 3px 8px;
+  border: 1px solid #75899e70;
+  border-radius: 4px;
+  background: #101c2ef2;
+  color: #cfdaea;
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.map-cursor-status > span { white-space: nowrap; }
+.map-cursor-status b { color: #fff; font-weight: 600; }
+.elevation-tile-warning { position: absolute; top: 12px; left: 12px; z-index: 5; background: #fff; color: #823a2e; padding: 5px 8px; margin: 0; }
 .gis-radio-waves { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
 .situation-area-caption { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); z-index:5; padding:5px 12px; background:#0c1c2cd9; color:#c8dce9; border-radius:4px; font-size:12px; pointer-events:none; white-space:nowrap; }
 .readonly-situation { border: 0; border-radius: 0; }
-.readonly-situation :deep(.ol-attribution), .readonly-situation .map-legend,
-.readonly-situation .map-legend-toggle, .readonly-situation .candidate-map-legend,
+.readonly-situation :deep(.ol-attribution), .readonly-situation .candidate-map-legend,
 .readonly-situation .deployment-map-legend { display: none; }
 .deployment-map-legend {
   position: absolute;
@@ -2041,6 +2423,19 @@ onBeforeUnmount(() => {
   margin-top: 10px;
   text-align: center;
 }
+.map-link-popup {
+  position: absolute; z-index: 14; width: min(278px, calc(100% - 16px)); max-height: calc(100% - 16px);
+  overflow: auto; padding: 9px 11px; box-sizing: border-box;
+  background: #112034f5; color: #f4f8ff; border: 1px solid #7b9bb8; border-radius: 6px;
+  font-size: 12px; box-shadow: 0 3px 10px #0006;
+}
+.map-link-popup header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.map-link-popup dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 9px; margin: 6px 0 0; }
+.map-link-popup dt { color: #b8ccdf; }
+.map-link-popup dd { margin: 0; overflow-wrap: anywhere; }
+.link-status-swatch {
+  display: inline-block; width: 15px; height: 3px; margin-right: 6px; vertical-align: middle;
+}
 .map-legend {
   position: absolute;
   bottom: 56px;
@@ -2080,14 +2475,21 @@ onBeforeUnmount(() => {
   bottom: 29px;
   background: #0b1a2bf5;
 }
-.mock-legend.collapsible-legend {
+.map-legend.collapsible-legend {
   bottom: 69px;
-  width: min(320px, calc(100% - 30px));
-  max-height: min(180px, calc(100% - 140px));
-  overflow: auto;
   pointer-events: auto;
   gap: 10px 14px;
+  font-size: var(--font-secondary, 13px);
+  line-height: 1.4;
+  color: #d9e8f4;
+  width: min(360px, calc(100% - 30px));
+  max-height: min(230px, calc(100% - 140px));
+  padding: 9px 12px;
+  overflow: auto;
 }
+.collapsible-legend :deep(.map-link-legend) { font-size: inherit; }
+
+.map-legend.collapsible-legend .cluster-key { font-size: 11px; }
 .collapsible-legend span {
   white-space: normal;
   line-height: 1.6;
@@ -2189,5 +2591,24 @@ onBeforeUnmount(() => {
   color: #c1e7ed;
   font-size: 12px;
   pointer-events: none;
+}
+
+.coverage-dark-terrain :deep(.coverage-terrain-layer) { filter: brightness(.65) saturate(.65); }
+.coverage-analysis-controls { position:absolute; z-index:9; left:12px; top:52px; max-width:calc(100% - 80px); }
+.coverage-analysis-panel { display:grid; gap:6px; padding:8px; max-height: min(440px, 55vh); overflow:auto; color:#e4edf8; background:#152b3bf5; border-radius:6px; }
+.coverage-point-power { position:absolute; z-index:7; bottom:32px; left:12px; pointer-events:none; background:#152b3bf5; color:#fff; padding:4px 8px; border-radius:4px; }
+
+.map-info-dock { position:absolute; right:12px; bottom:5px; z-index:7; display:flex; flex-direction:column;
+  align-items:flex-end; gap:4px; max-width:calc(100% - 24px); pointer-events:none; }
+.map-info-dock > :is(.map-legend,.map-legend-toggle,.coverage-legend) { position:static; max-width:100%; }
+.map-info-dock > .map-legend { max-height:min(190px, 32vh); overflow:auto; pointer-events:auto; }
+.map-info-dock > .map-legend-toggle { pointer-events:auto; }
+.map-status-line { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:100%; }
+.map-status-line > :is(.map-cursor-status,.situation-area-caption) { position:static; transform:none; max-width:100%; }
+.readonly-situation :deep(.ol-zoom) { left:12px; right:auto; top:12px; }
+:deep(.ol-attribution) { left:12px; right:auto; bottom:4px; max-width:min(220px, 45%); }
+@media (max-width: 530px) {
+  .map-info-dock { bottom:26px; }
+  .coverage-point-power { bottom:auto; top:90px; }
 }
 </style>

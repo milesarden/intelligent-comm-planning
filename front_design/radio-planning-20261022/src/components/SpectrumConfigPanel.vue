@@ -12,20 +12,22 @@
         <button class="btn primary" type="button" :disabled="!canEdit || locked" @click="open()"><i class="pi pi-plus" /> 新增来源</button>
         <label class="config-file">配置 JSON<input type="file" accept=".json,application/json" :disabled="!canEdit || locked" @change="readConfiguration" /></label>
       </form>
+      <details class="muted"><summary>导入说明</summary>配置 JSON 接受本页导出的采集源配置。导入观测数据请前往「频谱观测」的「显式导入」。</details>
+      <p v-if="chosenConfig" role="status">已选择 {{ chosenConfig }}</p>
       <p v-if="configReading || s.fileLoading" role="status">读取配置文件来源中</p>
       <p v-if="s.loading" role="status">读取中</p>
-      <p v-if="s.error" class="error" role="alert">{{ s.error }}</p>
-      <p v-if="s.notice" role="status">{{ s.notice }}</p>
+      <p v-if="s.error" class="error" role="alert">{{ uiVisibleText(s.error) }}</p>
+      <p v-if="s.notice" role="status">{{ uiVisibleText(s.notice) }}</p>
       <p v-if="s.stale" class="error">保留上次列表，当前刷新未成功</p>
       <div v-if="s.pending" class="pending" role="status">
-        <p>待核实请求：{{ s.pending.requestId }}</p>
+        <p>配置操作结果待核实</p>
         <button class="btn" :disabled="s.busy" @click="store.verify()">核实回执</button>
         <button class="btn" :disabled="s.busy || !canEdit" @click="store.retry()">原号重试</button>
       </div>
       <div class="table-scroll">
         <table><thead><tr><th>来源</th><th>声明地址 / 协议</th><th>频段 / kHz</th><th>周期 / s</th><th>状态</th><th>离线校验</th><th>操作</th></tr></thead>
           <tbody><tr v-for="row in s.rows" :key="row.sourceId">
-            <td>{{ row.draft.name }}<small>{{ row.sourceId }}<br />{{ row.configRevision }}</small></td>
+            <td>{{ row.draft.name }}</td>
             <td>{{ row.draft.endpoint ?? '未知' }}<small>{{ row.draft.protocolHint ?? '未知' }}</small></td>
             <td>{{ row.draft.minKhz ?? '未知' }} ~ {{ row.draft.maxKhz ?? '未知' }}</td><td>{{ row.draft.intervalSeconds ?? '未知' }}</td>
             <td>{{ row.draft.enabled ? '启用声明' : '停用声明' }}<small>连接未尝试</small></td>
@@ -55,36 +57,36 @@
           <label class="toggle"><input v-model="s.draft.enabled" type="checkbox" />启用声明</label>
         </fieldset>
         <p class="muted">连接未尝试</p>
-        <p v-if="s.error" role="alert" class="error">{{ s.error }}</p>
+        <p v-if="s.error" role="alert" class="error">{{ uiVisibleText(s.error) }}</p>
         <button class="btn primary" :disabled="!canEdit || locked || !store.dirty"><i class="pi pi-save" /> 保存</button>
       </form>
       <template v-if="s.baseRevision">
-        <p class="revision">{{ s.baseRevision }}</p>
         <div class="toolbar"><button class="btn" :disabled="locked" @click="store.history()">版本记录</button><button class="btn" :disabled="locked" @click="store.checks()">本版本校验记录</button></div>
-        <ul><li v-for="row in s.history" :key="row.configRevision"><button class="btn version" @click="historical = row">{{ row.createdAt }} · {{ row.configRevision }}</button><button class="btn" title="导出历史版本" aria-label="导出历史版本" @click="download(row)"><i class="pi pi-download" /></button></li></ul>
+        <ul><li v-for="row in s.history" :key="row.configRevision"><button class="btn version" @click="historical = row">{{ row.createdAt }}</button><button class="btn" title="导出历史版本" aria-label="导出历史版本" @click="download(row)"><i class="pi pi-download" /></button></li></ul>
         <div v-if="s.historyTotal" class="toolbar"><button class="btn" :disabled="s.historyPage <= 1" @click="store.history(s.historyPage - 1)">上一页</button><span>{{ s.historyPage }} · {{ s.historyTotal }} 项</span><button class="btn" :disabled="s.historyPage * 10 >= s.historyTotal" @click="store.history(s.historyPage + 1)">下一页</button></div>
-        <ul><li v-for="row in s.checks" :key="row.checkId">{{ row.checkedAt }} · {{ row.validation }} · 连接未尝试<ul><li v-for="issue in row.issues" :key="issue.field + issue.code">{{ issue.field }}：{{ issue.message }}</li></ul></li></ul>
+        <ul><li v-for="row in s.checks" :key="row.checkId">{{ row.checkedAt }} · {{ row.validation }} · 连接未尝试<ul><li v-for="issue in row.issues" :key="issue.field + issue.code">{{ issue.field }}：{{ uiVisibleText(issue.message) }}</li></ul></li></ul>
         <div v-if="s.checkTotal" class="toolbar"><button class="btn" :disabled="s.checkPage <= 1" @click="store.checks(s.checkPage - 1)">上一页</button><span>{{ s.checkPage }} · {{ s.checkTotal }} 项</span><button class="btn" :disabled="s.checkPage * 10 >= s.checkTotal" @click="store.checks(s.checkPage + 1)">下一页</button></div>
-        <dl v-if="historical" class="history"><dt>历史版本</dt><dd>{{ historical.configRevision }}</dd><template v-for="(value, key) in historical.draft" :key="key"><dt>{{ key }}</dt><dd>{{ value ?? '未知' }}</dd></template></dl>
+        <dl v-if="historical" class="history"><dt>保存时间</dt><dd>{{ historical.createdAt }}</dd><template v-for="(value, key) in historical.draft" :key="key"><dt>{{ key }}</dt><dd>{{ value ?? '未知' }}</dd></template></dl>
       </template>
-      <p v-if="s.importedFrom" class="revision">文件声明版本：{{ s.importedFrom.configRevision }}</p>
+      <p v-if="s.importedFrom" class="revision">已读取配置文件中的版本信息</p>
       <template #footer><button class="btn" :disabled="locked" @click="close()">关闭</button></template>
     </AppDrawer>
     <DecisionDialog :request="decision" @answer="answer" />
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import DecisionDialog from './DecisionDialog.vue';
 import { createSpectrumSourcesStore } from '../stores/spectrum-sources';
-import { decodeSpectrumSourceConfigFile } from '../services/spectrum-source-validation';
+import { decodeLocalSpectrumSourceConfigFile } from '../services/spectrum-source-validation';
 import type { SpectrumSourceServices, SpectrumSourceVersion } from '../types/spectrum-source';
 import type { Decision, DecisionRequest } from '../types/resource-edit';
 const props = withDefaults(defineProps<{ services: SpectrumSourceServices; canView: boolean; canEdit: boolean; sessionGeneration: string; allowObservationSelection?: boolean }>(), { allowObservationSelection: true });
 const emit = defineEmits<{ 'dirty-change': [value: boolean]; 'busy-change': [value: boolean]; saved: [value: { sourceId: string; configRevision: string }]; 'select-source': [value: { sourceId: string; configRevision: string }] }>();
 const store = createSpectrumSourcesStore(props.services, () => props), s = store.state;
-const configReading = ref(false);
+const configReading = ref(false), chosenConfig = ref('');
 const locked = computed(() => s.busy || !!s.pending || s.fileLoading || configReading.value);
 const historical = ref<SpectrumSourceVersion | null>(null), decision = ref<DecisionRequest | null>(null);
 let resolve: ((value: Decision) => void) | undefined, configFileSerial = 0;
@@ -105,17 +107,18 @@ async function readConfiguration(event: Event) {
   if (!props.canView || !props.canEdit || locked.value) return;
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = '';
   if (!file) return;
+  chosenConfig.value = `${file.name}（${(file.size / 1024).toFixed(1)} KB）`;
   const serial = ++configFileSerial, generation = props.sessionGeneration;
   const current = () => serial === configFileSerial && generation === props.sessionGeneration && props.canView && props.canEdit;
   configReading.value = true; s.error = '';
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('配置JSON超过2MiB，未读取或截断');
+    if (file.size > 2 * 1024 * 1024) throw new Error('配置JSON超过2 MB，未读取或截断');
     const text = await file.text(); if (!current()) return;
-    const parsed = decodeSpectrumSourceConfigFile(JSON.parse(text.replace(/^\uFEFF/, '')));
+    const parsed = decodeLocalSpectrumSourceConfigFile(JSON.parse(text.replace(/^\uFEFF/, '')));
     configReading.value = false;
     if (!await requestLeave() || !current()) return;
     historical.value = null; await store.fillConfig(parsed);
-  } catch (reason) { if (current()) s.error = reason instanceof Error ? reason.message : '配置文件无效'; }
+  } catch (reason) { if (current()) s.error = reason instanceof SyntaxError ? '文件不是有效的 JSON，请检查文件内容。' : reason instanceof Error ? reason.message : '配置文件无效'; }
   finally { if (serial === configFileSerial) configReading.value = false; }
 }
 async function download(row: SpectrumSourceVersion) {
@@ -125,7 +128,7 @@ async function download(row: SpectrumSourceVersion) {
     const url = URL.createObjectURL(blob), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'spectrum-source-' + row.configRevision + '.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (reason) { if (generation === props.sessionGeneration) s.error = reason instanceof Error ? reason.message : '导出失败'; }
 }
-function stop() { configFileSerial++; configReading.value = false; store.stop(); }
+function stop() { configFileSerial++; configReading.value = false; chosenConfig.value = ''; store.stop(); }
 // 宿主先完成未保存/忙态检查，再收起本页的浮层；被拒绝的切换不调用此方法。
 function finishLeave() {
   if (locked.value || store.dirty || decision.value) return false;
@@ -143,4 +146,13 @@ defineExpose({ requestLeave, stop, finishLeave, activate, clearForSession });
 <style scoped>
 .source-panel{padding:16px;min-width:0}.source-panel h3{font-size:16px;margin:0 0 8px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}.toolbar input{max-width:260px}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:var(--font-control)}th,td{text-align:left;border-bottom:1px solid var(--line);padding:10px;vertical-align:top;overflow-wrap:anywhere}td{max-width:260px}small{display:block;color:var(--muted);font-size:var(--font-secondary);margin-top:5px;overflow-wrap:anywhere}.muted{color:var(--muted);font-size:var(--font-control)}.error{color:#eeb0aa}.fields,fieldset{display:grid;gap:12px}fieldset{border:0;padding:0;min-width:0}.fields label{display:grid;gap:6px}.fields .toggle{display:flex;align-items:center}.toggle input{width:auto}.pending{border-left:3px solid #cfb568;padding:8px;overflow-wrap:anywhere}.revision,.history{font-size:var(--font-control);overflow-wrap:anywhere}.history dd{margin:0 0 8px}.version{white-space:normal;text-align:left;overflow-wrap:anywhere}ul{padding-left:18px;font-size:var(--font-control);overflow-wrap:anywhere}.pager{justify-content:flex-end}@media(max-width:700px){.source-panel{padding:10px}th,td{padding:8px}.toolbar input{max-width:100%}}
 .config-file{display:flex;align-items:center;gap:8px;font-size:var(--font-control)}.config-file input{max-width:220px}
+
+.source-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; gap: 5px; }
+.source-panel > :not(.table-scroll) { flex-shrink: 0; }
+.source-panel > .table-scroll { flex: 1 1 0; min-height: 110px; overflow: auto; }
+.source-panel > .table-scroll th { position: sticky; top: 0; z-index: 1; background: var(--panel-bg, var(--surface, #173048)); }
+.source-panel > .table-scroll :is(th, td) { padding-block: 5px; }
+.source-panel > .pager { flex-shrink: 0; padding-block: 4px; }
+.agent-embed .source-panel > .table-scroll th { background: #edf3fb; }
+
 </style>

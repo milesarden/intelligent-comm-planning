@@ -93,8 +93,11 @@ describe('GIS 故障场景接力与保存', () => {
     const s = await fixture(), state = await s.mount(), writes = s.storage.writes;
     expect(state.pick('NODE', 'NOT-IN-NETWORK')).toBe(false);
     const node = s.plan.inputSnapshot.stations[0], device = s.plan.inputSnapshot.devices[0], link = s.plan.links[0];
-    state.actions.value.node(node.id); state.actions.value.pick('DEVICE', device.id); state.actions.value.link(link.id);
-    expect(state.selected.value.map(row => row.objectType)).toEqual(['NODE', 'DEVICE', 'LINK']);
+    state.actions.value.node(node.id);
+    expect(state.focus.value).toMatchObject({ type: 'NODE', id: node.id });
+    expect(state.selected.value).toEqual([]);
+    state.actions.value.pick('DEVICE', device.id); state.actions.value.link(link.id);
+    expect(state.selected.value.map(row => row.objectType)).toEqual(['DEVICE', 'LINK']);
     expect(await state.save()).toBe(false); expect(state.drawerOpen.value).toBe(true); expect(s.storage.writes).toBe(writes);
     const input = copy(s.diagnosis.draft!); input.description = 'GIS 已应用';
     for (const target of state.selected.value) if (!input.faults.some(row => row.objectType === target.objectType && row.objectId === target.objectId)) input.faults.push({ ...target, faultType: target.objectType === 'LINK' ? 'LINK_DOWN' : 'HW_FAILURE', symptomIds: [], occurTime: null, interferenceId: null });

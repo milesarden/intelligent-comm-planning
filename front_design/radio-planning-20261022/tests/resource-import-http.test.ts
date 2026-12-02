@@ -116,7 +116,7 @@ describe('资源导入 HTTP 请求桩契约', () => {
       await expect(s.api.commitResourceImport({ baseRevision: old, requestId: 'req-1', preview: value })).rejects.toMatchObject({ code: 'INVALID_RESOURCE_RESPONSE' });
     }
   });
-  it('GIS 允许空草稿，非空草稿与超过原 bytes 5 MiB 的输入发送前拒绝', async () => {
+  it('GIS 允许空草稿，非空草稿与超过原 bytes 5 MB 的输入发送前拒绝', async () => {
     const s = service({ ...preview(), context: 'gis' });
     await s.api.previewResourceImport({ ...input(), context: 'gis', draftChanges: { stations: [], devices: [] } });
     expect(body(s.request.mock.calls[0])).not.toHaveProperty('draftChanges');
@@ -128,7 +128,7 @@ describe('资源导入 HTTP 请求桩契约', () => {
     }
     expect(s.request).not.toHaveBeenCalled();
   });
-  it('5 MiB 原始文件不按 Base64 扩容后的大小拒绝', async () => {
+  it('5 MB 原始文件不按 Base64 扩容后的大小拒绝', async () => {
     const s = service();
     await s.api.previewResourceImport({ ...input(), file: { name: '资源.csv', bytes: new Uint8Array(maxResourceImportBytes) } });
     expect(body(s.request.mock.calls[0]).file.base64.length).toBe(Math.ceil(maxResourceImportBytes / 3) * 4);
@@ -289,7 +289,7 @@ describe('资源导入 HTTP 请求桩契约', () => {
     s.request.mockResolvedValue(candidateMutation(value.candidate.candidateLinks!));
     expect((await s.api.commitResourceImport({ baseRevision: old, requestId: 'update-candidate', preview: result })).resources.candidateLinks).toEqual(value.candidate.candidateLinks);
   });
-  it('ledger 候选、未保存草稿和超过 5 MiB 的候选原文件在发请求前拒绝', async () => {
+  it('ledger 候选、未保存草稿和超过 5 MB 的候选原文件在发请求前拒绝', async () => {
     const s = service(candidatePreview());
     for (const patch of [{ context: 'ledger' }, { file: { name: '候选.csv', bytes: new Uint8Array(maxResourceImportBytes + 1) } },
       { draftChanges: { stations: [], devices: [], candidateLinks: [{ id: 'C1', isBackup: true }] } }]) {

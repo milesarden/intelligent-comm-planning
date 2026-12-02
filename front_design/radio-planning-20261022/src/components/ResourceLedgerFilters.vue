@@ -203,11 +203,12 @@
       v-if="error"
       class="filter-error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     >
   </fieldset>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref } from 'vue';
 import type {
   LedgerAlertFilter,

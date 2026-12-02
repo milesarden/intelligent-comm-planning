@@ -58,7 +58,7 @@
         ></label
       >
       <p v-if="context === 'gis'" class="readonly-note">
-        资源版本：{{ gisQuery?.revision || '尚未读取' }}；状态来源：台账基线。
+        状态来源：台账基线。
         <template v-if="range === 'filtered' && candidateMode">候选链路仅支持搜索、设备类别和告警条件，其他条件将拒绝导出。</template>
         <template v-else-if="range === 'filtered' && gisQuery?.browse === 'stations'">站点浏览：先按站点条件筛选，再取命中站点的全部设备。</template>
         <template v-else-if="range === 'filtered'">设备浏览：全库筛选设备，节点取命中设备所属站点。</template>
@@ -80,7 +80,7 @@
         ></p
       >
       <ul v-if="boundCounts?.warnings?.length" class="notice" role="status">
-        <li v-for="(warning, index) in boundCounts.warnings" :key="index">{{ warning }}</li>
+        <li v-for="(warning, index) in boundCounts.warnings" :key="index">{{ uiVisibleText(warning) }}</li>
       </ul>
       <p
         v-if="!boundCounts"
@@ -105,7 +105,7 @@
         v-if="error"
         class="error"
         role="alert"
-        >{{ error }}</p
+        >{{ uiVisibleText(error) }}</p
       >
       <button v-if="!boundCounts" class="btn" :disabled="busy || checking || !canExport" @click="preflight">{{ checking ? '预检中…' : '重试预检' }}</button>
     </div>
@@ -130,6 +130,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useAuthStore } from '../stores/auth';

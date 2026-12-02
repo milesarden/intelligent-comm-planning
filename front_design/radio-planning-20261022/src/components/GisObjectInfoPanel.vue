@@ -29,7 +29,7 @@
     <p
       v-if="error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     >
     <template v-if="object">
       <!-- 分页详情使用同样的紧凑摘要，只展示当前对象已提供的身份与状态。 -->
@@ -105,7 +105,7 @@
         ><dd>{{ object.centerFreqKhz }} kHz</dd> <dt>带宽</dt
         ><dd>{{ object.bandwidthKhz }} kHz</dd> <dt>功率</dt><dd>{{ object.txPowerDbm }} dBm</dd>
       </dl>
-      <p class="muted">资源版本：{{ detail?.revision }} · 当前显示已保存资源</p>
+      <p class="muted">当前显示已保存资源</p>
     </template>
     <p
       v-else
@@ -115,6 +115,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, watch, onBeforeUnmount, provide } from 'vue';
 import ObjectInfoPanel from './ObjectInfoPanel.vue';
 import DeviceInfoPanel from './DeviceInfoPanel.vue';

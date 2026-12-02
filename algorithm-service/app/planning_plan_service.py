@@ -8,6 +8,7 @@ import math
 import os
 import threading
 import uuid
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -100,6 +101,8 @@ def _dto(plan: PlanningPlan, current_plan_id: str | None = None, *,
     }
     if plan.adjustment is not None:
         data["adjustment"] = plan.adjustment
+    if plan.state == "CONFIRMED" and plan.confirmed_configuration is not None:
+        data["confirmed_configuration"] = deepcopy(plan.confirmed_configuration)
     if quality_confirmation is not None:
         data["quality_risk_confirmation"] = quality_confirmation
     return data
@@ -586,6 +589,25 @@ def _confirmation_digest(plan_id: str,
     return hashlib.sha256(raw).hexdigest()
 
 
+def _capture_confirmed_configuration(plan: PlanningPlan, confirmed_at: datetime) -> dict[str, Any]:
+    """按首次转正时已冻结的方案生成独立快照，不读取当前设备或资源。"""
+    result = plan.result_snapshot
+    snapshot_id = result.get("snapshot_id")
+    configuration = result.get("configuration")
+    if (not isinstance(snapshot_id, str) or not snapshot_id.strip()
+            or not isinstance(configuration, dict)
+            or any(not isinstance(configuration.get(key), list)
+                   for key in ("deployment", "devices", "routes", "frequencies"))):
+        raise PlanningPlanError(1203, "方案缺少完整的冻结配置，请重新规划并保存", 409)
+    return {
+        "source_plan_id": plan.plan_id,
+        "source_plan_version": f"V{plan.version_no}",
+        "source_snapshot_id": snapshot_id,
+        "confirmed_at": _timestamp(confirmed_at),
+        "configuration": deepcopy(configuration),
+    }
+
+
 def _quality_risk(plan: PlanningPlan) -> bool:
     checks = plan.result_snapshot.get("checks", [])
     return plan.outcome_snapshot.get("code") != 0 or not isinstance(checks, list) or any(
@@ -732,6 +754,7 @@ def confirm_planning_plan(plan_id: str, payload: PlanningPlanConfirmRequest,
                 })
 
             now = datetime.now(timezone.utc)
+            plan.confirmed_configuration = _capture_confirmed_configuration(plan, now)
             plan.state = "CONFIRMED"
             plan.confirmed_at = now
             pointer = session.get(PlanningCurrentPlan, plan.task_id)

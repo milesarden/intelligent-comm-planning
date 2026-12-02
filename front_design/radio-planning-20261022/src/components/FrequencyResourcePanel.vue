@@ -15,9 +15,8 @@
       </div>
     </div>
     <p v-if="!session.readable" role="alert">无资源查看权限</p>
-    <p v-if="store.page" class="frequency-source">{{ store.page.source }} · 版本 {{ store.page.revision }}</p>
-    <p v-if="store.error" role="alert" class="frequency-error">{{ store.error }}</p>
-    <p v-if="store.notice" role="status" class="notice">{{ store.notice }}</p>
+    <p v-if="store.error" role="alert" class="frequency-error">{{ uiVisibleText(store.error) }}</p>
+    <p v-if="store.notice" role="status" class="notice">{{ uiVisibleText(store.notice) }}</p>
     <p v-if="store.loading.context || store.loading.list" role="status">正在读取规划频点，可切换页面；读取完成前不能维护。</p>
     <p v-if="store.stale" role="alert">当前保留旧版内容，刷新后才能继续选择和停用。</p>
     <p v-else-if="store.listFailed && store.page" role="alert">当前显示上次成功列表，重新读取成功前不能停用。</p>
@@ -38,7 +37,7 @@
       <span>已选 {{ store.selectedIds.length }} / 50</span>
       <button class="text-link" :disabled="store.locked || !store.selectedIds.length" @click="store.clearSelection()">清空选择</button>
     </div>
-    <AppTable :rows="rows" :columns="columns" :server="true" :sortable="false" :compact="true" table-min-width="760px"
+    <AppTable fill-height :rows="rows" :columns="columns" :server="true" :sortable="false" :compact="true" table-min-width="760px"
       :loading="!!store.loading.list || !!store.loading.context" :total="store.page?.total ?? 0" :page-size="store.page?.pageSize ?? store.query.pageSize"
       :first="((store.page?.page ?? store.query.page) - 1) * (store.page?.pageSize ?? store.query.pageSize)" :details-key="store.page?.revision"
       @page="changePage" @select="store.detail = $event">
@@ -52,7 +51,7 @@
           @click.stop="store.prepareChanges([{ kind: 'ENABLE', freqId: row.freqId }])">启用</button></div></template>
     </AppTable>
     <section v-if="store.pending" class="frequency-pending" aria-label="待核实请求">
-      <h3>提交结果待核实</h3><p class="frequency-id">{{ store.pending.requestId }}</p>
+      <h3>提交结果待核实</h3>
       <div class="toolbar">
         <button class="btn" :disabled="store.busy || !session.readable" @click="store.inspectOperation(store.pending!.requestId)">核实原回执</button>
         <button class="btn" :disabled="store.busy || ('changes' in store.pending ? !session.canMaintain : !session.canDisable)" @click="store.retryPending()">重试原请求</button>
@@ -60,9 +59,7 @@
     </section>
     <section v-if="store.receipt" class="frequency-receipt" aria-label="本次停用回执">
       <h3>{{ !store.receipt.changed ? '无变化回执' : store.receipt.objectId === 'resource-frequency-disable' ? '停用回执' : '构造维护回执' }}</h3>
-      <p class="frequency-id">{{ store.receipt.requestId }}</p>
       <p>更新 {{ store.receipt.updated.length }} 项，无变化 {{ store.receipt.unchanged.length }} 项。</p>
-      <p class="frequency-id">保存版本 {{ store.receipt.revision }}</p>
     </section>
     <AppDrawer :visible="historyOpen" title="本人频点操作历史" width="900px" @update:visible="historyOpen = $event">
     <section class="frequency-history" aria-label="本人频点操作历史">
@@ -91,12 +88,10 @@
     </AppDrawer>
     <AppDrawer :visible="!!store.operation" title="历史操作回执" @update:visible="!$event && (store.operation = null)">
       <template v-if="store.operation">
-        <p class="frequency-id">{{ store.operation.requestId }}</p><p>{{ store.operation.createdAt }}</p>
-        <p>{{ store.operation.receipt.source }}</p>
-        <p class="frequency-id">原版本 {{ store.operation.receipt.baseRevision }}</p>
-        <p class="frequency-id">保存版本 {{ store.operation.receipt.revision }}</p>
-        <p>已更新：{{ store.operation.receipt.updated.join('、') || '无' }}</p>
-        <p>无变化：{{ store.operation.receipt.unchanged.join('、') || '无' }}</p>
+        <p>{{ store.operation.createdAt }}</p>
+        <p>{{ uiVisibleText(store.operation.receipt.source) }}</p>
+        <p>已更新：{{ uiVisibleText(store.operation.receipt.updated.join('、') || '无') }}</p>
+        <p>无变化：{{ uiVisibleText(store.operation.receipt.unchanged.join('、') || '无') }}</p>
       </template>
     </AppDrawer>
     <section v-if="store.changesPreview" class="frequency-receipt" aria-label="构造维护预检">
@@ -114,7 +109,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import AppTable from './AppTable.vue';
 import AppDrawer from './AppDrawer.vue';
@@ -140,7 +135,7 @@ const detailColumns: { field: keyof FrequencyResourceItem; header: string }[] = 
   { field: 'freqId', header: '编号' }, { field: 'deviceClass', header: '类别' }, { field: 'centerFreqKhz', header: '中心频率 / kHz' },
   { field: 'bandwidthKhz', header: '带宽 / kHz' }, { field: 'channelNo', header: '信道号' }, { field: 'occupiedBy', header: '占用方' },
   { field: 'reuseMinDistanceM', header: '复用间距 / m' }, { field: 'adjacentGuardKhz', header: '邻道间隔 / kHz' }, { field: 'note', header: '备注' }];
-const historyColumns = [{ field: 'requestId', header: '请求号', minWidth: '180px' }, { field: 'operation', header: '操作' }, { field: 'createdAt', header: '时间' },
+const historyColumns = [{ field: 'operation', header: '操作' }, { field: 'createdAt', header: '时间' },
   { field: 'changed', header: '结果' }, { field: 'selectedCount', header: '所选' }, { field: 'updatedCount', header: '更新' }, { field: 'unchangedCount', header: '无变化' }];
 async function applyFilters() {
   await store.applyFilters({ search: filters.search,
@@ -204,4 +199,11 @@ defineExpose({ requestLeave: () => store.requestLeave(), stopReading: () => stor
 .frequency-details dd { margin: 0; overflow-wrap: anywhere; }
 .frequency-id { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .frequency-filters fieldset > label { flex: 1 1 140px; } .frequency-panel input:not([type='checkbox']), .frequency-panel select { max-width: none; } }
+
+.frequency-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.frequency-panel > :not(.p-datatable) { flex-shrink: 0; }
+.frequency-panel > :deep(.p-datatable) { flex: 1 1 0; min-height: 145px; }
+.frequency-panel :deep(.p-datatable-tbody > tr > td) { padding: 5px 8px; }
+.frequency-heading, .frequency-filters, .frequency-panel > .toolbar { margin-block: 0; padding-block: 5px; gap: 6px; }
+
 </style>

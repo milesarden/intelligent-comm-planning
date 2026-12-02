@@ -1,15 +1,15 @@
 <template>
   <AppDrawer :visible="config.visible" title="设备配置请求" width="560px" @update:visible="!$event && close()">
     <p v-if="!services" class="notice" role="status">配置服务未接入，当前只读。</p>
-    <p v-if="config.error" role="alert" class="notice warn">{{ config.error }}</p>
-    <p v-if="config.notice" role="status" class="notice">{{ config.notice }}</p>
+    <p v-if="config.error" role="alert" class="notice warn">{{ uiVisibleText(config.error) }}</p>
+    <p v-if="config.notice" role="status" class="notice">{{ uiVisibleText(config.notice) }}</p>
     <p v-if="config.busy" role="status">正在读取或核验…</p>
     <button v-if="config.busy" class="btn" @click="stopWaiting">停止等待（保留原号）</button>
     <button v-if="config.dirty && !config.pending" class="btn" :disabled="config.busy" @click="config.discardDraft">放弃未提交输入</button>
-    <p v-if="disabledReason || !config.editable" class="notice">{{ disabledReason || '当前设备或账号仅可读取记录。' }}</p>
+    <p v-if="disabledReason || !config.editable" class="notice">{{ uiVisibleText(disabledReason || '当前设备或账号仅可读取记录。') }}</p>
     <section v-if="config.pending" aria-label="待核实配置">
       <h3>请求待核实</h3>
-      <p>{{ config.pending.device_id }} · {{ config.pending.request_id }}</p>
+      <p>{{ config.pending.device_id }}</p>
       <p>{{ config.pending.values.tx_power_dbm }} dBm / {{ config.pending.values.work_freq_khz }} kHz</p>
       <div class="toolbar">
         <button class="btn" :disabled="config.busy || !config.readable" @click="config.verify">核实原号</button>
@@ -20,7 +20,7 @@
     </section>
     <section v-if="config.data" aria-label="配置参数">
       <h3>{{ config.data.device.device_id }} · {{ config.data.model.model_id }}</h3>
-      <details><summary>资源来源</summary><p>{{ config.data.provenance.resource_source }}</p><p class="identifier">{{ config.data.resource_revision }}</p></details>
+      <details><summary>资源来源</summary><p>{{ config.data.provenance.resource_source }}</p></details>
       <dl class="kv">
         <dt>台账功率</dt><dd>{{ config.data.device.source_values.tx_power_dbm ?? '未知' }} dBm</dd>
         <dt>台账频率</dt><dd>{{ config.data.device.source_values.work_freq_khz ?? '未知' }} kHz</dd>
@@ -33,13 +33,13 @@
           :aria-invalid="!!config.powerRangeError" :aria-describedby="config.powerRangeError ? 'configuration-power-error' : undefined"
           type="number" step="any" :disabled="config.locked" />
       </label>
-      <p v-if="config.powerRangeError" id="configuration-power-error" role="status" class="notice warn">{{ config.powerRangeError }}</p>
+      <p v-if="config.powerRangeError" id="configuration-power-error" role="status" class="notice warn">{{ uiVisibleText(config.powerRangeError) }}</p>
       <label>请求频率（kHz）
         <input :value="config.frequency" @input="updateValue('frequency', $event)" aria-label="请求频率"
           :aria-invalid="!!config.frequencyRangeError" :aria-describedby="config.frequencyRangeError ? 'configuration-frequency-error' : undefined"
           type="number" step="any" :disabled="config.locked" />
       </label>
-      <p v-if="config.frequencyRangeError" id="configuration-frequency-error" role="status" class="notice warn">{{ config.frequencyRangeError }}</p>
+      <p v-if="config.frequencyRangeError" id="configuration-frequency-error" role="status" class="notice warn">{{ uiVisibleText(config.frequencyRangeError) }}</p>
       <div class="toolbar">
         <button class="btn" :disabled="config.busy || !!config.pending || !config.readable" @click="config.refreshContext">重新读取来源</button>
         <button class="btn" :disabled="config.locked || !!config.powerRangeError || !!config.frequencyRangeError" @click="config.validate">校验</button>
@@ -48,9 +48,8 @@
     </section>
     <section v-if="config.acceptance" aria-label="系统受理回执">
       <h3>系统已受理 · 未下发</h3>
-      <p>{{ config.acceptance.message }}</p>
+      <p>{{ uiVisibleText(config.acceptance.message) }}</p>
       <dl class="kv">
-        <dt>请求编号</dt><dd class="identifier">{{ config.acceptance.request_id }}</dd>
         <dt>请求值</dt><dd>{{ config.acceptance.requested_values.tx_power_dbm }} dBm / {{ config.acceptance.requested_values.work_freq_khz }} kHz</dd>
         <dt>受理时间</dt><dd>{{ config.acceptance.accepted_at }}</dd>
         <dt>执行／生效／在线</dt><dd>未知／未知／未知</dd>
@@ -63,7 +62,7 @@
         <p v-if="!config.history.total">暂无受理记录</p>
         <ul class="history">
           <li v-for="item in config.history.items" :key="item.request_id">
-            <button class="btn" :disabled="config.busy" @click="config.select(item.request_id)">{{ item.request_id }}</button>
+            <button class="btn" :disabled="config.busy" @click="config.select(item.request_id)">查看配置记录</button>
             <span>{{ item.accepted_at }} · 系统受理／未下发</span>
           </li>
         </ul>
@@ -77,6 +76,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { onScopeDispose, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useDeviceConfigurationAcceptanceStore, type DeviceConfigurationClient } from '../stores/device-configuration-acceptance';

@@ -36,13 +36,13 @@
       v-if="diagnosis.network?.workflow?.interferenceOrigin"
       class="feedback"
       >抗干扰网络：{{ diagnosis.network.preset }} · 来自分析
-      {{ diagnosis.network.workflow.interferenceOrigin.analysisId }}。诊断绑定此完整配置。</div
+      {{ uiVisibleText(diagnosis.network.workflow.interferenceOrigin.analysisId) }}。诊断绑定此完整配置。</div
     >
     <div
       v-if="diagnosis.loadError"
       class="feedback error"
       role="alert"
-      >{{ diagnosis.loadError }}。请重新加载；已有历史记录不会被覆盖。</div
+      >{{ uiVisibleText(diagnosis.loadError) }}。请重新加载；已有历史记录不会被覆盖。</div
     >
     <div
       v-if="diagnosis.sources.error"
@@ -62,18 +62,18 @@
       v-if="diagnosis.error"
       class="feedback error"
       role="alert"
-      >{{ diagnosis.error
+      >{{ uiVisibleText(diagnosis.error)
       }}<span
         v-for="(issue, index) in diagnosis.issues"
         :key="index"
       >
-        · {{ issue.objectId || issue.field }}：{{ issue.message }}</span
+        · {{ uiVisibleText(issue.objectId || issue.field) }}：{{ uiVisibleText(issue.message) }}</span
       ></div
     >
     <div
       v-if="diagnosis.notice"
       class="feedback success"
-      >{{ diagnosis.notice }}</div
+      >{{ uiVisibleText(diagnosis.notice) }}</div
     >
     <!-- 来源属于当前记录；演示开关只控制辅助入口，不代表结果来源。 -->
     <div
@@ -142,7 +142,7 @@
           class="list-error"
           role="alert"
         >
-          场景目录读取失败：{{ diagnosis.scenarioQueryError }}
+          场景目录读取失败：{{ uiVisibleText(diagnosis.scenarioQueryError) }}
           <button
             class="text-link"
             :disabled="diagnosis.locked"
@@ -217,7 +217,7 @@
           class="list-error"
           role="alert"
         >
-          运行目录读取失败：{{ diagnosis.historyQueryError }}
+          运行目录读取失败：{{ uiVisibleText(diagnosis.historyQueryError) }}
           <button
             class="text-link"
             :disabled="diagnosis.locked"
@@ -266,7 +266,7 @@
           :class="{ active: diagnosis.record?.id === item.id }"
           @click="diagnosis.selectLegacy(item.id)"
           ><strong>{{ item.name }}</strong
-          ><small>{{ 'network' in item ? item.network.id : item.planId }} · 历史快照</small></button
+          ><small>历史快照</small></button
         >
       </aside>
       <main class="diagnosis-main">
@@ -279,13 +279,13 @@
           v-if="diagnosis.network"
           class="context-card"
           ><div
-            ><small>绑定网络 / 规划任务 {{ diagnosis.network.taskId }}</small
-            ><strong>{{ diagnosis.network.name }} · {{ diagnosis.network.id }}</strong
+            ><small>绑定网络</small
+            ><strong>{{ diagnosis.network.name }}</strong
             ><span
               v-if="currentSource"
               class="source-state"
               >{{ diagnosisLabel(currentSource.state) }}
-              {{ currentSource.reasons.join('；') }}</span
+              {{ uiVisibleText(currentSource.reasons.join('；')) }}</span
             ></div
           ><button
             v-if="copySource && auth.can('diagnosis.scenario')"
@@ -295,10 +295,10 @@
             >复制为新场景</button
           ></div
         >
-        <div
-          v-if="diagnosis.draft"
-          class="draft-toolbar"
-        >
+        <div v-if="diagnosis.draft" class="diagnosis-input-actions">
+          <details class="diagnosis-input-menu">
+            <summary class="btn small">故障输入 · {{ faults.length }} 个对象</summary>
+            <div class="draft-toolbar">
           <label
             >当前有效网络<select
               :value="diagnosis.draft.planId"
@@ -307,17 +307,16 @@
               ><option
                 v-if="!diagnosis.sources.plans.some((p) => p.id === diagnosis.draft?.planId)"
                 :value="diagnosis.draft.planId"
-                >历史版本 {{ diagnosis.draft.planId }} · 不可发起诊断</option
+                >历史版本 · 不可发起诊断</option
               ><option
                 v-for="plan in diagnosis.sources.plans"
                 :key="plan.id"
                 :value="plan.id"
                 :disabled="'canCreate' in plan && !plan.canCreate"
-                >{{ plan.name }} / {{ plan.taskId }} / {{ plan.id.slice(0, 8)
-                }}{{
-                  'canCreate' in plan && !plan.canCreate
+                >{{ plan.name }} · {{ plan.version }}{{
+                  uiVisibleText('canCreate' in plan && !plan.canCreate
                     ? ' · ' + (plan.unavailableReason || '暂不可用')
-                    : ''
+                    : '')
                 }}</option
               ></select
             ></label
@@ -381,13 +380,15 @@
                 v-for="(fault, index) in faults"
                 :key="index"
               >
-                <strong>{{ diagnosisLabel(fault.objectType) }} {{ fault.objectId }}</strong>
+                <strong>{{ diagnosisLabel(fault.objectType) }} {{ uiVisibleText(fault.objectId) }}</strong>
                 <span>{{ diagnosisLabel(fault.faultType) }}</span>
                 <p>现象：{{ faultSymptoms(fault.symptomIds) }}</p>
                 <p v-if="!fault.symptomIds.length" class="source-state">未选择观察现象：只能分析注入影响，无法据此识别根因。</p>
               </li>
             </ul>
           </section>
+            </div>
+          </details>
           <div class="submit-row"
             ><button
               class="btn primary"
@@ -410,7 +411,7 @@
         <div
           v-else-if="diagnosis.queryError"
           class="feedback error"
-          >{{ diagnosis.queryError }}
+          >{{ uiVisibleText(diagnosis.queryError) }}
           <button
             class="text-link"
             @click="diagnosis.query"
@@ -518,6 +519,7 @@
       :exporting="diagnosis.exporting"
       :error="diagnosis.exportError"
       @close="reportDrawer = false"
+      :notice="diagnosis.exportTarget === 'report' ? diagnosis.notice : undefined"
       @download="diagnosis.download($event)"
     />
     <DiagnosisSourceDrawer
@@ -537,6 +539,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -1257,4 +1260,22 @@ select {
     padding: 16px;
   }
 }
+
+.diagnosis-main { position: relative; gap: 6px; overflow: visible; scrollbar-gutter: auto; }
+.context-card { padding: 6px 9px; gap: 8px; flex-shrink: 0; }
+.context-card > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.diagnosis-input-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+.diagnosis-input-actions > small { color: var(--muted); }
+.diagnosis-input-menu { position: relative; }
+.diagnosis-input-menu > .draft-toolbar {
+  position: absolute; z-index: 15; top: calc(100% + 4px); left: 0;
+  width: min(460px, 82vw); max-height: min(58vh, 450px);
+  overflow: auto; padding: 10px; gap: 8px; box-shadow: 0 8px 24px #0f172a45;
+}
+.agent-embed .diagnosis-input-menu > .draft-toolbar { background: #fff; border-color: var(--line); }
+.agent-embed .diagnosis-input-menu .draft-toolbar label { color: var(--text); }
+@media (min-width: 1050px) {
+  .diagnosis-workspace:not(.result-collapsed) { grid-template-columns: minmax(170px, .55fr) minmax(0, 2fr) minmax(300px, 1fr); }
+}
+
 </style>

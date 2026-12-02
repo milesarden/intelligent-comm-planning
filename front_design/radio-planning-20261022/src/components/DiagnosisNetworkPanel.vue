@@ -35,12 +35,14 @@
         :selected-id="selectedNode"
         :selected-link-id="selectedLink"
         :select-links="true"
+        collapsible-legend
         :terrain-basemap="terrainBasemap"
         :show-roads="false"
         :map-caption="terrainBasemap ? 'DEM 地形' : terrainMessage || '地形加载中'"
         watermark-caption="TAIHANG REGION"
         :diagnosis-devices="network.inputSnapshot.devices"
         :diagnosis-faults="faults"
+        :diagnosis-link-states="diagnosisLinkStates"
         :diagnosis-regions="regions"
         :diagnosis-paths="paths"
         :highlight-station-ids="highlightedNodes"
@@ -58,14 +60,14 @@
     <div
       v-if="mode === 'topology'"
       class="topology-controls"
-      ><span>站点设备：</span
+      ><MapLinkLegend /><span v-for="(status, key) in DIAGNOSIS_LINK_STYLES" :key="key" :style="{ borderBottom: `2px solid ${status.color}` }">链路{{ status.label }}</span><span>站点设备：</span
       ><button
         v-for="node in stations"
         :key="node.id"
         class="text-link"
         @click="toggleStation(node.id)"
         >{{ expanded.includes(node.id) ? '收起' : '展开' }} {{ node.id }}</button
-      ><small>实线为规划链路，虚线为备份或归属线；青色箭头为故障传播方向。</small></div
+      ><small>蓝灰色点线表示站点和设备的归属关系。青色箭头表示故障传播方向。</small></div
     >
     <div
       v-if="mode === 'topology' && faults.length"
@@ -74,8 +76,7 @@
       ><span
         v-for="item in diagnosisFaultTypes"
         :key="item.type"
-        :style="{ color: item.color }"
-        >{{ item.glyph }} {{ item.label }}</span
+        ><i aria-hidden="true" :style="{ backgroundColor: item.color }" />{{ item.glyph }} {{ item.label }}</span
       ><small>场景注入标识；节点填色及链路线色保留受影响状态。</small></div
     >
     <div
@@ -100,11 +101,8 @@
       ></div
     >
     <!-- 透明度允许 0，仅影响区域渲染，故障图标及完整结果保持。 -->
-    <div
-      v-if="impactReady && result"
-      class="layers"
-      ><strong>影响图层</strong
-      ><div class="level-controls"
+    <details v-if="impactReady && result" class="layers">
+      <summary class="btn small">影响图层</summary><div class="level-controls"
         ><label
           v-for="level in ['SEVERE', 'MODERATE', 'MINOR'] as const"
           :key="level"
@@ -113,14 +111,10 @@
             type="checkbox"
             :value="level"
           />{{ diagnosisLabel(level) }}</label
-        ><label
-          >透明度
-          <input
-            v-model.number="opacity"
-            type="range"
-            min="0"
-            max="1"
-            step="0.1" /></label></div
+        ><div class="diagnosis-opacity">
+          <span>透明度 {{ Math.round(opacity * 100) }}%</span>
+          <AppRangeSlider v-model="opacity" label="诊断影响图层透明度" />
+        </div></div
       ><label
         v-for="region in result.regions"
         :key="region.id"
@@ -133,12 +127,12 @@
               : hidden.push(region.faultKey ?? region.id)
           "
         />{{ region.label }}</label
-      ><small>图层筛选只改变显示，右侧统计及导出保持完整结果。</small></div
+      ><small>图层筛选只改变显示，右侧统计及导出保持完整结果。</small></details
     >
     <AppDrawer
       :visible="detailVisible"
       title="网络快照对象详情"
-      :subtitle="network.id"
+      :subtitle="network.name"
       @update:visible="detailVisible = $event"
       ><div
         v-if="focused"
@@ -162,16 +156,19 @@
   </section>
 </template>
 <script setup lang="ts">
+import AppRangeSlider from "./AppRangeSlider.vue";
 import { planStations } from '../services/planning-snapshot';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { EChartsCoreOption } from 'echarts/core';
 import type { PlanVersion } from '../types/domain';
 import type { DiagnosisResult, FaultInput, ImpactLevel } from '../types/diagnosis';
+import MapLinkLegend from './MapLinkLegend.vue';
 import MapCanvas from './MapCanvas.vue';
 import ChartCanvas from './ChartCanvas.vue';
 import AppDrawer from './AppDrawer.vue';
 import { diagnosisLabel } from '../reports/diagnosis-report';
 import { diagnosisFaultTypes } from '../services/diagnosis-display';
+import { DIAGNOSIS_LINK_STYLES, type DiagnosisLinkState } from '../config/link-status';
 import { diagnosisTopology } from '../services/diagnosis-topology';
 import { useTerrainBasemap } from '../composables/useTerrainBasemap';
 const props = defineProps<{
@@ -258,13 +255,18 @@ const paths = computed(() =>
       )
     : [],
 );
-const affectedLinks = computed(() =>
-  props.impactReady
-    ? (props.result?.links ?? [])
-        .filter((l) => !l.level || levels.value.includes(l.level))
-        .map((l) => l.linkId)
-    : [],
-);
+const visibleLinkImpacts = computed(() => props.impactReady
+  ? (props.result?.links ?? []).filter(link => !link.level || levels.value.includes(link.level))
+  : []);
+const affectedLinks = computed(() => visibleLinkImpacts.value
+  .filter(link => link.state !== 'NORMAL').map(link => link.linkId));
+const diagnosisLinkStates = computed(() => {
+  const states: Partial<Record<string, DiagnosisLinkState>> = {};
+  for (const link of visibleLinkImpacts.value) {
+    if (link.state === 'INTERRUPTED' || link.state === 'DEGRADED') states[link.linkId] = link.state;
+  }
+  return states;
+});
 const highlightedNodes = computed(() => affectedNodes.value);
 const highlightedLinks = computed(() => [
   ...affectedLinks.value,
@@ -320,6 +322,7 @@ const graph = computed<EChartsCoreOption>(() =>
     expanded.value,
     focused.value ? { objectType: focused.value.type, objectId: focused.value.id } : null,
     viewport.value,
+    diagnosisLinkStates.value,
   ),
 );
 const detail = computed(() => {
@@ -428,9 +431,7 @@ const detail = computed(() => {
 .layers small {
   color: #8ca4be;
 }
-.layers input[type='range'] {
-  width: 90px;
-}
+.diagnosis-opacity { min-width: 120px; }
 /* 区域开关保持横排，避免继承通用表单的纵向标签样式。 */
 .layers > label {
   display: flex;
@@ -452,6 +453,7 @@ const detail = computed(() => {
   border-top: 1px solid #2f4966;
   font-size: var(--font-secondary);
 }
+.fault-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
 .fault-legend small {
   width: 100%;
   color: #8ca4be;
@@ -468,8 +470,32 @@ const detail = computed(() => {
   flex-shrink: 0;
   align-content: flex-start;
 }
+.topology-controls .map-link-legend { width: 100%; }
 .topology-controls small {
   width: 100%;
   color: #9bbbc9;
 }
+
+.network-panel { position: relative; min-height: 320px; }
+.network-toolbar { padding: 5px 9px; }
+.network-canvas { min-height: 260px; }
+.network-panel > :is(.layers, .object-detail) {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(300px, calc(100% - 24px));
+  padding: 6px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel-bg, #14283f);
+  color: var(--text, #e2edf8);
+}
+.network-panel > .layers { left: 12px; top: 51px; }
+.network-panel > .layers[open] { padding-bottom: 9px; max-height: min(220px, 48%); }
+.network-panel > .layers > summary { cursor: pointer; }
+.network-panel > .object-detail { left: 12px; bottom: 51px; max-height: 32%; overflow: auto; }
+.network-panel > .object-detail p { margin: 4px 0; }
+.agent-embed .network-panel > :is(.layers, .object-detail) { background: #ffffffee; }
+
 </style>

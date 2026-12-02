@@ -3,7 +3,7 @@
     <h3>已保存方案版本</h3>
     <p class="muted">方案版本独立于任务输入版本；打开后查看该方案全部节点与主备链路。</p>
     <p v-if="loading" role="status">正在读取方案版本…</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="error" class="error" role="alert">{{ uiVisibleText(error) }}</p>
     <label>
       选择方案版本
       <select aria-label="选择任务方案版本" :value="selectedId" :disabled="!readable || loading"
@@ -15,7 +15,7 @@
       </select>
     </label>
     <template v-if="selected">
-      <p class="muted">保存时间：{{ selected.savedAt }}<br />方案编号：{{ selected.id }}</p>
+      <p class="muted">保存时间：{{ selected.savedAt }}</p>
       <p v-if="selected.sourceChanged" class="muted">来源已变化，仍查看所选版本保存时的网络。</p>
     </template>
     <div class="toolbar">
@@ -32,6 +32,7 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { PlanningApiServices, PlanningPlanSummary } from '../types/planning-api';
 

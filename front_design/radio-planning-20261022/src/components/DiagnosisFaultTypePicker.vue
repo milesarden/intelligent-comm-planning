@@ -6,7 +6,7 @@
   >
     <legend>{{ label }}</legend>
     <label
-      v-for="item in diagnosisFaultTypes"
+      v-for="item in diagnosisFaultTypes.filter(item => !allowedTypes || allowedTypes.includes(item.type) || modelValue === item.type)"
       :key="item.type"
       :style="{ '--fault-color': item.color }"
       :class="{ active: modelValue === item.type }"
@@ -16,7 +16,7 @@
         :name="name"
         :value="item.type"
         :checked="modelValue === item.type"
-        :disabled="disabled"
+        :disabled="disabled || !!allowedTypes && !allowedTypes.includes(item.type)"
         :aria-label="label + '：' + item.label"
         @change="select(item.type)"
       />
@@ -34,7 +34,7 @@ import { useId } from 'vue';
 import type { FaultType } from '../types/diagnosis';
 import { diagnosisFaultTypes } from '../services/diagnosis-display';
 const props = withDefaults(
-  defineProps<{ modelValue: FaultType; label?: string; disabled?: boolean }>(),
+  defineProps<{ modelValue: FaultType; label?: string; disabled?: boolean; allowedTypes?: FaultType[] }>(),
   { label: '故障类型', disabled: false },
 );
 const emit = defineEmits<{ 'update:modelValue': [value: FaultType] }>();

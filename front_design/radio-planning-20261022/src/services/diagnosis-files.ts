@@ -29,7 +29,7 @@ export async function diagnosisTemplate(format: 'csv' | 'xlsx', presets: Diagnos
   return { name: '故障场景模板.csv', mime: 'text/csv;charset=utf-8', bytes: new TextEncoder().encode(Papa.unparse(rows)) };
 }
 export async function parseDiagnosisImport(file: { name: string; bytes: Uint8Array }, plan: PlanVersion, presets: DiagnosisPreset[]): Promise<DiagnosisImportPreview> {
-  if (file.bytes.byteLength > DIAGNOSIS_MAX_FILE_BYTES) throw new ApiError('单文件最多 5 MiB', 'IMPORT_LIMIT');
+  if (file.bytes.byteLength > DIAGNOSIS_MAX_FILE_BYTES) throw new ApiError('单文件最多 5 MB', 'IMPORT_LIMIT');
   const issues: DiagnosisIssue[] = [];
   let headers: string[] = [];
   let rows: string[][] = [];

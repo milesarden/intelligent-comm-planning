@@ -6,10 +6,6 @@
     <p class="notice"
       ><strong>{{ parentLabel }}</strong></p
     >
-    <details class="parent-details"
-      ><summary>父方案详情</summary
-      ><p>父版本 {{ parent.id }} · 快照 {{ parent.snapshotId }}</p></details
-    >
     <div class="toolbar"
       ><button
         class="btn"
@@ -233,7 +229,7 @@
       v-if="error || localError"
       class="notice warn"
       role="alert"
-      >{{ error || localError }}</p
+      >{{ uiVisibleText(error || localError) }}</p
     >
     <ul
       v-if="fieldIssues.length"
@@ -242,7 +238,7 @@
       ><li
         v-for="(issue, index) in fieldIssues"
         :key="index"
-        >{{ issue.objectId }} · {{ issue.field }}：{{ issue.message }}</li
+        >{{ uiVisibleText(issue.objectId) }} · {{ issue.field }}：{{ uiVisibleText(issue.message) }}</li
       ></ul
     >
     <div class="toolbar inline-actions"
@@ -265,6 +261,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, toRaw, useId, watch } from 'vue';
 import {
   bindPlanningAdjustmentExample,
@@ -566,14 +563,5 @@ h3 {
 }
 .inline-editor .notice {
   margin: 8px 0;
-}
-.parent-details {
-  font-size: var(--font-secondary);
-  color: var(--muted);
-  overflow-wrap: anywhere;
-  margin: 8px 0;
-}
-.parent-details summary {
-  cursor: pointer;
 }
 </style>

@@ -111,7 +111,7 @@ it.each(['oversize', 'read-error'] as const)('invalidates old JSON when replacem
   await chooseFile(s.root, { name: 'original.json', size: 100, text: async () => JSON.stringify(fileRequest) });
   const read = vi.fn().mockRejectedValue(new Error('file unavailable'));
   await chooseFile(s.root, { name: 'replacement.json', size: failure === 'oversize' ? 2 * 1024 * 1024 + 1 : 100, text: read });
-  await settle(); expect(textOf(s.root)).toContain(failure === 'oversize' ? '不能超过 2 MiB' : '文件读取失败');
+  await settle(); expect(textOf(s.root)).toContain(failure === 'oversize' ? '不能超过 2 MB' : '文件读取失败');
   if (failure === 'oversize') expect(read).not.toHaveBeenCalled();
   const submit = find(s.root, n => n.tag === 'button' && textOf(n) === '校验并导入')!;
   await (submit.props.onClick as () => Promise<void>)(); await settle();
@@ -122,7 +122,7 @@ it('does not restore old content when a superseded file finishes after an invali
   const first = chooseFile(s.root, { name: 'first.json', size: 100, text: () => new Promise<string>(resolve => { done = resolve; }) });
   await chooseFile(s.root, { name: 'oversize.json', size: 2 * 1024 * 1024 + 1, text: vi.fn() });
   done(JSON.stringify(fileRequest)); await first; await settle();
-  expect(textOf(s.root)).toContain('不能超过 2 MiB');
+  expect(textOf(s.root)).toContain('不能超过 2 MB');
   const submit = find(s.root, n => n.tag === 'button' && textOf(n) === '校验并导入')!;
   await (submit.props.onClick as () => Promise<void>)(); expect(services.importSnapshot).not.toHaveBeenCalled();
 });

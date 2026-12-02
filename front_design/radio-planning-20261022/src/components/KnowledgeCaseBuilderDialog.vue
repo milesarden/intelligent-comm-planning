@@ -39,26 +39,12 @@
           maxlength="80"
       /></label>
       <label
-        >故障类型<select v-model="form.faultType"
-          ><option value="">请选择</option
-          ><option
-            v-for="t in caseFaultTypes"
-            :key="t.id"
-            :value="t.id"
-            >{{ t.name }}</option
-          ></select
-        ></label
+        >故障类型<AppSelect v-model="form.faultType" label="故障类型" :disabled="working"
+          :options="caseFaultTypes.map(t => ({ id: t.id, label: t.name }))" in-drawer filter /></label
       >
       <label
-        >适用对象<select v-model="form.objectType"
-          ><option value="">请选择</option
-          ><option
-            v-for="t in caseObjectTypes"
-            :key="t.id"
-            :value="t.id"
-            >{{ t.name }}</option
-          ></select
-        ></label
+        >适用对象<AppSelect v-model="form.objectType" label="适用对象" :disabled="working"
+          :options="caseObjectTypes.map(t => ({ id: t.id, label: t.name }))" in-drawer /></label
       >
       <label
         >故障原因<input
@@ -91,11 +77,8 @@
           placeholder="一条明确处置方案，最多80字"
       /></label>
       <label
-        >设备类别（选填）<select v-model="form.deviceClass"
-          ><option value="">不限定 HF/VUHF</option
-          ><option>HF</option
-          ><option>VUHF</option></select
-        ></label
+        >设备类别（选填）<AppSelect v-model="form.deviceClass" label="设备类别（选填）" :disabled="working" placeholder="不限定 HF/VUHF"
+          :options="[{ id: '', label: '不限定 HF/VUHF' }, { id: 'HF', label: 'HF' }, { id: 'VUHF', label: 'VUHF' }]" in-drawer /></label
       >
       <label
         >知识来源<input
@@ -119,7 +102,7 @@
           :disabled="working"
           @change="readFile" /></label
       ><p>{{
-        fileName || '三张业务表：知识条目、故障现象、排故步骤。按条目标识关联，最多5MiB。'
+        fileName || '三张业务表：知识条目、故障现象、排故步骤。按条目标识关联，最多5 MB。'
       }}</p></div
     >
     <p class="boundary"
@@ -129,7 +112,7 @@
       v-if="message"
       role="alert"
       class="error"
-      >{{ message }}</p
+      >{{ uiVisibleText(message) }}</p
     >
     <div
       v-if="preview"
@@ -153,12 +136,12 @@
             :key="i"
             ><td>{{ issue.sheet }}{{ issue.row ? ' · 第' + issue.row + '行' : '' }}</td
             ><td>{{ issue.field }}</td
-            ><td>{{ issue.message }}</td></tr
+            ><td>{{ uiVisibleText(issue.message) }}</td></tr
           ></tbody
         ></table
       >
       <template v-else-if="preview.draft"
-        ><p>基线 {{ preview.draft.baseVersionId }}；整批生成一张草稿，未执行保存或发布。</p
+        ><p>基线 {{ uiVisibleText(preview.draft.baseVersionId) }}；整批生成一张草稿，未执行保存或发布。</p
         ><div class="entity-list"
           ><span
             v-for="entity in preview.draft.entities"
@@ -200,6 +183,8 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppSelect from "./AppSelect.vue";
 import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import { KNOWLEDGE_MAX_OPERATIONS } from '../config/demo';
@@ -343,7 +328,7 @@ onScopeDispose(() => {
   if (typeof window !== 'undefined') window.removeEventListener('beforeunload', beforeUnload);
 });
 const beforeUnload = (event: BeforeUnloadEvent) => {
-  if (props.visible && (dirty.value || working.value)) { event.preventDefault(); event.returnValue = ''; }
+  if (!auth.sceneRedirecting && props.visible && (dirty.value || working.value)) { event.preventDefault(); event.returnValue = ''; }
 };
 onMounted(() => { if (typeof window !== 'undefined') window.addEventListener('beforeunload', beforeUnload); });
 defineExpose({ requestLeave });
@@ -375,7 +360,7 @@ async function readFile(event: Event) {
   working.value = true;
   message.value = '';
   try {
-    if (file.size > 5 * 1024 * 1024) throw new Error('文件最多5MiB');
+    if (file.size > 5 * 1024 * 1024) throw new Error('文件最多5 MB');
     const parsed = await parseKnowledgeCaseFile({
       name: file.name,
       bytes: new Uint8Array(await file.arrayBuffer()),

@@ -20,7 +20,7 @@
         class="panel-body"
         role="status"
       >
-        <span>{{ selectionMessage || (selection ? `已选择 ${selection.id}` : '') }}</span
+        <span>{{ uiVisibleText(selectionMessage || (selection ? `已选择 ${selection.id}` : '')) }}</span
         ><button
           class="btn small"
           @click="handlers.clear"
@@ -29,8 +29,8 @@
       ><details
         class="result-checks"
         :class="{ warn: constraintSummary.warning }"
-        ><summary>{{ constraintSummary.message }} · 查看整体结论与分项检查</summary
-        ><p v-if="outcome">{{ outcome.message }}</p>
+        ><summary>{{ uiVisibleText(constraintSummary.message) }} · 查看整体结论与分项检查</summary
+        ><p v-if="outcome">{{ uiVisibleText(outcome.message) }}</p>
         <strong>分项检查：必要通联、抗毁性、中继和频率</strong>
         <p v-if="!result.checks.length">未提供分项检查结论。</p>
         <p
@@ -49,7 +49,7 @@
           :title="m.note"
           ><span>{{ m.label }}</span
           ><strong
-            >{{ m.value ?? '未提供' }}<small>{{ m.value === null ? '' : m.unit }}</small></strong
+            >{{ formatPlanningMetric(m.value) }}<small>{{ m.value === null ? '' : m.unit }}</small></strong
           ><small class="metric-status"
             >{{ m.status
             }}<template v-if="m.state === 'objective'"> · 未提供单项达标结论</template></small
@@ -83,7 +83,7 @@
           role="status"
           aria-label="当前方案服务结论"
         >
-          <strong>{{ outcome.message }}</strong>
+          <strong>{{ uiVisibleText(outcome.message) }}</strong>
           <p
             v-for="(issue, index) in outcome.gap"
             :key="index"
@@ -127,7 +127,7 @@
                 deploymentSummary.provedOptimal
               }}</p
             >
-            <p>数量缺口原因：{{ deploymentSummary.shortfallReasons }}</p>
+            <p>数量缺口原因：{{ uiVisibleText(deploymentSummary.shortfallReasons) }}</p>
             <p>强制部署候选点：{{ deploymentSummary.forcedSiteIds }}</p>
           </div>
           <h4 class="panel-body">新增部署单元</h4>
@@ -271,11 +271,11 @@
             class="panel-body"
             role="status"
             ><span>{{
-              frequencyFocus?.message ||
+              uiVisibleText(frequencyFocus?.message ||
               frequencyMessage ||
               (frequencyOverview && defaultFrequencyFocus.linkIds.length
                 ? '已高亮频率资源明确关联的链路；选择行查看明细。'
-                : '当前频率资源未提供明确关联，可选择分配行查看。')
+                : '当前频率资源未提供明确关联，可选择分配行查看。'))
             }}</span></div
           >
           <AppTable
@@ -415,11 +415,10 @@
         class="configuration-origin"
       >
         <strong
-          >来源方案 {{ confirmedConfiguration.sourcePlanId }} ·
+          >来源方案 ·
           {{ confirmedConfiguration.sourcePlanVersion }}</strong
         >
         <p>转正时间：{{ confirmedConfiguration.confirmedAt }}</p>
-        <p class="muted">来源快照：{{ confirmedConfiguration.sourceSnapshotId }}</p>
       </div>
       <h4>部署配置</h4
       ><AppTable
@@ -478,6 +477,7 @@ import PlanningCandidatePanel from './PlanningCandidatePanel.vue';
 import PlanningOptimizationPanel from './PlanningOptimizationPanel.vue';
 import type { PlanningCandidatesView } from '../types/planning-candidates';
 import {
+  formatPlanningMetric,
   planningCheckDisplay,
   planningConstraintSummary,
   planningMetricCards,
@@ -490,7 +490,7 @@ import type {
 import type { CoverageDisplay } from '../types/coverage';
 import { deploymentDisplayRows } from '../services/planning-deployment-display';
 import { planningIssueText } from '../services/planning-issue-display';
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import {
   deploymentDetailCells,
   deviceDetailCells,

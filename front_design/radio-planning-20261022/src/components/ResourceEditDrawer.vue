@@ -97,7 +97,7 @@
         v-if="editor.form.kind === 'station' && editor.pickNotice"
         class="notice"
         role="status"
-        >{{ editor.pickNotice }}</p
+        >{{ uiVisibleText(editor.pickNotice) }}</p
       >
       <!-- 表单只应用到 GIS 草稿，持久化统一由页脚保存入口处理。 -->
       <form
@@ -207,38 +207,20 @@
               >{{ station.name }} · {{ station.id }}</option
             ></select
           >
-          <select
-            :data-validation-field="key"
-            v-else-if="key === 'modelId'"
+          <Select
+            v-else-if="key === 'modelId' || key === 'antennaId'"
             v-model="editor.form.fields[key]"
-            :id="'resource-' + key"
-            :disabled="!editor.canEdit || editor.busy"
-            ><option value="">请选择型号</option
-            ><option
-              v-for="item in editor.resources.models.filter((m) =>
-                editor.resources.stations
-                  .find((s) => s.id === editor.form?.fields.stationId)
-                  ?.classes.includes(m.deviceClass),
-              )"
-              :key="item.id"
-              :value="item.id"
-              >{{ item.name }} · {{ item.deviceClass }}</option
-            ></select
-          >
-          <select
+            :input-id="'resource-' + key"
             :data-validation-field="key"
-            v-else-if="key === 'antennaId'"
-            v-model="editor.form.fields[key]"
-            :id="'resource-' + key"
             :disabled="!editor.canEdit || editor.busy"
-            ><option value="">请选择天线型号</option
-            ><option
-              v-for="item in editor.resources.antennas"
-              :key="item.id"
-              :value="item.id"
-              >{{ item.name }} · {{ item.id }}</option
-            ></select
-          >
+            :options="key === 'modelId' ? modelOptions : antennaOptions"
+            option-label="label"
+            option-value="value"
+            :placeholder="key === 'modelId' ? '请选择型号' : '请选择天线型号'"
+            :aria-label="labels[key]"
+            :invalid="!!errors(key)"
+            fluid
+          />
           <input
             v-else
             :data-validation-field="key"
@@ -276,7 +258,7 @@
       class="error-box"
       role="alert"
     >
-      {{ editor.error }}
+      {{ uiVisibleText(editor.error) }}
       <ul v-if="editor.issues.length">
         <li
           v-for="issue in editor.issues"
@@ -289,7 +271,7 @@
             @click="canLocateIssue(issue) && locateField(issue.field)"
             >定位字段</button
           >
-          {{ issue.objectId }} · {{ issue.field }}：{{ issue.message }}
+          {{ uiVisibleText(issue.objectId) }} · {{ issue.field }}：{{ uiVisibleText(issue.message) }}
         </li>
       </ul>
     </div>
@@ -297,7 +279,7 @@
       v-if="editor.message"
       class="notice"
       role="status"
-      >{{ editor.message }}</p
+      >{{ uiVisibleText(editor.message) }}</p
     >
     <p
       v-if="editor.context === 'gis' && gis.saveState === 'succeeded'"
@@ -354,9 +336,10 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, useId } from 'vue';
 import { useGisIssueFocus } from '../composables/useGisIssueFocus';
+import Select from 'primevue/select';
 import AppDrawer from './AppDrawer.vue';
 import { useGisWorkspaceStore } from '../stores/gis-workspace';
 import { useResourceEditStore } from '../stores/resource-edit';
@@ -410,6 +393,15 @@ const labels: Record<string, string> = {
   txPowerDbm: '发射功率 / dBm',
   workFreqKhz: '工作频率 / kHz（可空）',
 };
+const modelOptions = computed(() => {
+  const station = editor.resources.stations.find((item) => item.id === editor.form?.fields.stationId);
+  return editor.resources.models
+    .filter((item) => station?.classes.includes(item.deviceClass))
+    .map((item) => ({ value: item.id, label: `${item.name} · ${item.deviceClass}` }));
+});
+const antennaOptions = computed(() =>
+  editor.resources.antennas.map((item) => ({ value: item.id, label: `${item.name} · ${item.id}` })),
+);
 const device = computed(() =>
   editor.form?.kind === 'device'
     ? editor.resources.devices.find((row) => row.id === editor.form?.id)

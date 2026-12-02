@@ -66,7 +66,7 @@ export function createSpectrumSourceHttp(request: AuthenticatedRequest): Spectru
       assertSpectrumSourceQuery(input, ['sourceId', 'configRevision'], ['sourceId', 'configRevision']);
       const query = Object.freeze({ ...input });
       const blob = await request<Blob>(`/spectrum/sources/${encodeURIComponent(query.sourceId)}/export?config_revision=${encodeURIComponent(query.configRevision)}`, { method: 'GET', signal: query.signal }, 'blob');
-      if (!(blob instanceof Blob) || blob.size > 2 * 1024 * 1024) throw new ApiError('来源导出文件无效或超过2MiB', 'INVALID_SPECTRUM_SOURCE_RESPONSE');
+      if (!(blob instanceof Blob) || blob.size > 2 * 1024 * 1024) throw new ApiError('来源导出文件无效或超过2 MB', 'INVALID_SPECTRUM_SOURCE_RESPONSE');
       let value;
       try { value = decodeSpectrumSourceConfigFile(JSON.parse(await blob.text())); }
       catch { throw new ApiError('来源导出文件无效', 'INVALID_SPECTRUM_SOURCE_RESPONSE'); }

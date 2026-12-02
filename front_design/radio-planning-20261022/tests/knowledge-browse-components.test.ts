@@ -15,6 +15,22 @@ import { TestStorage } from './helpers/storage';
 
 // 只替换 ECharts 画布宿主；实际页面、图谱组件、模型、store 与 Mock 查询共同运行。
 const probes=vi.hoisted(()=>({charts:[] as {setOption:ReturnType<typeof vi.fn>;on:ReturnType<typeof vi.fn>;resize:ReturnType<typeof vi.fn>;dispose:ReturnType<typeof vi.fn>}[],disconnect:vi.fn()}));
+vi.mock('../src/components/AppSelect.vue', async () => {
+  const { defineComponent, h } = await import('vue');
+  return { default: defineComponent({
+    props: ['modelValue', 'label', 'options', 'disabled', 'placeholder'],
+    emits: ['update:modelValue'],
+    setup: (props, { emit }) => () => h('select', {
+      value: props.modelValue, 'aria-label': props.label, disabled: props.disabled,
+      'onUpdate:modelValue': (value: string) => emit('update:modelValue', value),
+      onChange: (event: { target: { value: string } }) => emit('update:modelValue', event.target.value),
+    }, [
+      ...(!props.options.some((row: { id: string }) => row.id === '') && props.placeholder !== undefined
+        ? [h('option', { value: '' }, props.placeholder)] : []),
+      ...props.options.map((row: { id: string; label: string }) => h('option', { value: row.id }, row.label)),
+    ]),
+  }) };
+});
 vi.mock('echarts/core',()=>({use:vi.fn(),init:vi.fn(()=>{
   const chart={setOption:vi.fn(),on:vi.fn(),resize:vi.fn(),dispose:vi.fn()};probes.charts.push(chart);return chart;
 })}));
@@ -103,7 +119,7 @@ async function submit(root:HostNode) {
 async function chooseType(root:HostNode,value:string) {
   const select=find(root,n=>n.tag==='select')!;
   (select.props['onUpdate:modelValue'] as (value:string)=>void)(value);
-  await (select.props.onChange as ()=>Promise<void>)();await settle();
+  await settle();
 }
 async function category(root:HostNode,name:string,checked:boolean) {
   const label=find(root,n=>n.tag==='label'&&n.props.class==='kg-category'&&textOf(n).includes(name))!;
@@ -264,7 +280,7 @@ describe('知识图谱实际页面检索联动',()=>{
     const changes=vi.mocked(previewService.queryKnowledgeChanges);changes.mockClear();const root=await page.remount();
     expect(find(root,node=>node.tag==='button'&&textOf(node).trim()==='知识维护')!.props.class).toContain('active');
     const select=find(root,node=>node.tag==='select')!;
-    expect(select.options[select.selectedIndex!]?.props.value).toBe('PENDING');
+    expect(select.props.value).toBe('PENDING');
     expect(changes).toHaveBeenCalledWith(expect.objectContaining({state:'PENDING'}));
     await page.router.push('/?entityId=KGE-LINK');await settle();
     expect(page.store.activeTab).toBe('browse');expect(textOf(detail(root))).toContain('通信链路');

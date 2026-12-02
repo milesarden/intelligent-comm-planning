@@ -25,7 +25,7 @@ export const useResourceStatusStore = defineStore('resource-status', () => {
   // 旧宿主的兼容占位；不伪造带 sequence/observedAt 的旧协议记录，宿主应改用 display/project。
   const records = ref<Record<string, DeviceStatusRecord>>({});
   const busy = ref(false), detailsLoading = ref(false), error = ref(''), notice = ref('');
-  const pendingImport = ref<DeviceStatusImport | null>(null), importNotFound = ref(false);
+  const pendingImport = ref<DeviceStatusImport | null>(null), importNotFound = ref(false), requestConflict = ref(false);
   const refreshMode = ref<'fixed' | 'latest'>('fixed'), following = ref(false), followError = ref(''), checkedAt = ref('');
   const receipt = ref<DeviceStatusReceipt | null>(null);
   const snapshotId = computed(() => batch.value?.snapshot_id ?? '');
@@ -39,7 +39,7 @@ export const useResourceStatusStore = defineStore('resource-status', () => {
   function cancel(_key?: symbol) { cancelFollow(); serial++; control?.abort(); control = null; busy.value = false; detailsLoading.value = false; }
   function clear(message = '') { cancel(); snapshots.value = null; selection.value = emptySelection(); records.value = {}; mode.value = 'baseline'; refreshMode.value = 'fixed'; followError.value = ''; checkedAt.value = ''; error.value = ''; notice.value = message; }
   watch([() => auth.identity?.id, () => auth.identity?.sessionId], () => {
-    clear(); pendingImport.value = null; importNotFound.value = false; receipt.value = null;
+    clear(); pendingImport.value = null; importNotFound.value = false; requestConflict.value = false; receipt.value = null;
   }, { flush: 'sync' });
   watch(() => auth.generation, () => { cancel(); refreshMode.value = 'fixed'; }, { flush: 'sync' });
   watch(() => readable(), value => { if (!value) clear(); }, { flush: 'sync' });
@@ -168,15 +168,30 @@ export const useResourceStatusStore = defineStore('resource-status', () => {
   async function submitImport(value: DeviceStatusImport) {
     if (!importable.value) return;
     validateStatusImport(value);
-    if (value.base_revision !== revision.value) { error.value = '导入来源资源已变化'; return; }
+    if (value.base_revision !== revision.value) { error.value = `文件资源版本 ${value.base_revision} 与当前台账版本 ${revision.value} 不一致，请重新确认导入版本。`; return; }
     if (pendingImport.value && JSON.stringify(value) !== JSON.stringify(pendingImport.value)) { error.value = '请先核实原导入编号'; return; }
     const captured = { ...value, records: value.records.map(item => ({ ...item, unknown_reasons: [...item.unknown_reasons] })) };
     await run(async (client, signal, current) => {
-      pendingImport.value = captured; importNotFound.value = false;
-      const result = await client.importSnapshot(captured, { signal });
-      if (current()) acceptImport(result);
+      pendingImport.value = captured; importNotFound.value = false; requestConflict.value = false; receipt.value = null;
+      try {
+        const result = await client.importSnapshot(captured, { signal });
+        if (current()) acceptImport(result);
+      } catch (reason) {
+        const code = reason instanceof ApiError ? reason.code : undefined;
+        const versionConflict = code === 'RESOURCE_VERSION_CHANGED' || code === 1205;
+        const requestUsed = code === 'REQUEST_CONFLICT' || code === 1206;
+        const invalidDevice = code === 'DEVICE_STATUS_NOT_FOUND' || code === 'DEVICE_STATUS_SOURCE_CHANGED' || code === 1002 || code === 1203;
+        if (current() && reason instanceof ApiError && (versionConflict || requestUsed || invalidDevice)) {
+          pendingImport.value = null;
+          requestConflict.value = requestUsed;
+          error.value = requestUsed ? '请求编号已被其他导入使用。请生成新请求编号，再重新校验并导入。'
+            : versionConflict ? '提交时台账资源版本已变化。请刷新台账后重新校验导入。' : reason.message;
+          return;
+        }
+        throw reason;
+      }
     });
-    if (!pendingImport.value) await list(1);
+    if (!pendingImport.value && !error.value) await list(1);
   }
   async function verifyImport() {
     const value = pendingImport.value; if (!value) return;
@@ -193,7 +208,7 @@ export const useResourceStatusStore = defineStore('resource-status', () => {
     if (busy.value || !pendingImport.value || !importNotFound.value) return false;
     pendingImport.value = null; importNotFound.value = false; notice.value = '仅放弃本地未查到导入；未删除服务端快照。'; return true;
   }
-  return { revision, mode, snapshots, batch, batchDetails, snapshotRecords, records, busy, detailsLoading, error, notice, filter,
+  return { requestConflict, revision, mode, snapshots, batch, batchDetails, snapshotRecords, records, busy, detailsLoading, error, notice, filter,
     refreshMode, following, followError, checkedAt, appliedAt, complete, setRefreshMode, followLatest, cancelFollow,
     snapshotId, source, pendingImport, importNotFound, receipt, importable, readable, bind, cancel, clear, list, select, loadBatch,
     setFilter, setMode, clearSnapshot, project, display, submitImport, verifyImport, discardImportNotFound };

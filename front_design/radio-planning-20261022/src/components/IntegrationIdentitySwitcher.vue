@@ -5,10 +5,11 @@
     </select>
     <button class="btn" title="切换使用身份" :disabled="!selected || selected===auth.identity.id || auth.transition || !!auth.busy" @click="change"><i class="pi pi-user-edit" />{{ auth.transition ? '切换中' : '切换' }}</button>
     <RouterLink v-if="auth.can('knowledge.view')" to="/knowledge" class="text-link knowledge-entry"><i class="pi pi-sitemap" />知识图谱</RouterLink>
-    <button v-if="error" class="text-link" :title="error" @click="load">重试身份目录</button>
+    <button v-if="error" class="text-link" :title="uiVisibleText(error)" @click="load">重试身份目录</button>
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';

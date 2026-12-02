@@ -75,17 +75,31 @@ const fields: Record<string, string> = {
 export function uiCode(value: unknown, empty = '未提供'): string {
   if (value === null || value === undefined || value === '') return empty;
   const text = String(value);
-  return labels[text] ?? text;
+  return labels[text] ?? uiVisibleText(text);
 }
 export const uiField = (field: string): string => fields[field] ?? labels[field] ?? field;
 export const uiSource = (value: string): string => value.trim() === '来源未提供' ? '未提供' : value;
+
+// 仅匹配服务生成的引用及摘要，保留站点、设备、干扰源、链路等现场编号。
+const generatedReference = /(?<![a-z0-9_])(?:(?:[a-z][a-z0-9_-]*?-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|(?:(?:PREVIEW|SNP|ALLOC|catalog|GIS-RES|GIS-TASK)-)?(?:PLAN|tsk|TK|TREV|TCOND|resource|observation|PL|CM|DSS|DC|DCUI|CT|CV|FCJ|FCC|FBS|FSV|FS|FR|IRN|ISV|IAD|OSR|SPV|OBV|CR|OP|SR4|AUD|ACC|ROLE|ARC|IA|SNP)-[a-f0-9]{8,64}|observation-\d{13}|(?=[a-f0-9]*\d)(?=[a-f0-9]*[a-f])[a-f0-9]{16,64})(?![a-z0-9_])/gi;
+
+export function uiVisibleText<T>(value: T, fallback?: string): T | string {
+  if (typeof value !== 'string') return value;
+  const readable = value.replace(generatedReference, '');
+  if (readable === value) return value;
+  return readable
+    .replace(/(?:\(\s*\)|（\s*）|「\s*」|『\s*』|["']\s*["'])/g, '')
+    .replace(/\s*[·/｜|]\s*(?=[·/｜|，。；、]|$)/g, '')
+    .replace(/^\s*[·/｜|]\s*/, '')
+    .trim() || (fallback ?? '—');
+}
 
 function parsed(value: unknown): unknown {
   if (typeof value !== 'string' || !/^[\[{]/.test(value.trim())) return value;
   try { return JSON.parse(value); } catch { return value; }
 }
 export function uiText(value: string): string {
-  return value
+  return uiVisibleText(value)
     .replace('型号原字段保持缺失；parameter_substitutions明确列出既有SpecFiller用于计算的推定及依据', '型号资料中的缺失值保持不变；“计算参数推定与依据”列出计算采用的推定值及依据')
     .replace(/(?<![A-Za-z0-9_./-])(CONSTRUCTED|SYNTHETIC_INTEGRATION|SAMPLE|LINK_DOWN|HW_FAILURE|SW_CONFIG|EMI|PARTIAL_MISSING_INPUT|ML)(?![A-Za-z0-9_./-])/g, code => uiCode(code));
 }
@@ -97,8 +111,9 @@ export function uiStructured(value: unknown, field = ''): string {
       ? `${index + 1}. ${uiStructured(item, field).replace(/\n/g, '；')}` : uiStructured(item, field)).join('\n')
     : '无';
   if (typeof data === 'object') return Object.entries(data)
+    .filter(([, item]) => typeof item !== 'string' || uiVisibleText(item, '') !== '')
     .map(([key, item]) => `${uiField(key)}：${uiStructured(item, key)}`).join('\n') || '无';
-  if (field === 'id' || /(?:_ids?|Ids?)$/.test(field) || ['name', 'modelName', 'model_name'].includes(field)) return String(data);
+  if (field === 'id' || /(?:_ids?|Ids?)$/.test(field) || ['name', 'modelName', 'model_name'].includes(field)) return uiVisibleText(String(data));
   return uiText(typeof data === 'string' && fields[data] ? fields[data] : uiCode(data));
 }
 export function uiEvidence(evidence: { label: string; value: string }): { label: string; value: string } {

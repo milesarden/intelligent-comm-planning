@@ -45,10 +45,10 @@
           class="branch-row"
         >
           <strong>{{ branch.label }}</strong
-          ><span>{{ branch.conclusion }}</span
+          ><span :title="[branch.conclusion, uiVisibleText(branch.reason)].filter(Boolean).join('。 ')">{{ branch.conclusion }}</span
           ><b>{{ branch.confidence }}</b>
           <small>权重 {{ branch.weight }} · 贡献 {{ branch.contribution }}</small
-          ><p v-if="branch.reason">{{ branch.reason }}</p>
+          >
         </div></div
       >
       <div class="tabs"
@@ -88,12 +88,12 @@
               v-if="branch.disabledReason"
               class="muted"
               >{{ uiText(branch.disabledReason) }}</p
-            ><p
-              v-for="(evidence, i) in branch.evidence"
-              :key="i"
-              ><b>{{ uiEvidence(evidence).label }}</b
-              ><br /><span class="evidence-value">{{ uiEvidence(evidence).value }}</span></p
-            ><details><summary>原始依据</summary><pre>{{ JSON.stringify(branch.evidence, null, 2) }}</pre></details></details
+            ><dl class="evidence-grid" v-if="branch.evidence.length">
+              <template v-for="(evidence, i) in branch.evidence" :key="i">
+                <dt>{{ uiEvidence(evidence).label }}</dt><dd class="evidence-value">{{ uiEvidence(evidence).value }}</dd>
+              </template>
+            </dl>
+            </details
           ><details
             v-if="result.notes.length"
             open
@@ -119,7 +119,7 @@
             v-if="current.fault"
             class="btn small"
             @click="$emit('locate', current.fault.objectType, current.fault.objectId)"
-            >定位故障对象 {{ current.fault.objectId }}</button
+            >定位故障对象 {{ uiVisibleText(current.fault.objectId) }}</button
           ></template
         >
         <template v-else-if="tab === 'impact'"
@@ -128,14 +128,13 @@
             class="muted"
             >影响分析尚未完成，暂不展示影响结果。</p
           ><template v-else
-            ><p v-if="result.summary"
-              >受影响节点 {{ result.summary.affectedNodeCount }} · 链路
-              {{ result.summary.affectedLinkCount }}<br />直接 {{ result.summary.directCount }} /
-              间接 {{ result.summary.indirectCount }}<br />中断节点
-              {{ reportValue(result.summary.interruptedNodeCount) }} / 性能降级节点
-              {{ reportValue(result.summary.degradedNodeCount) }}<br />受影响必要通联需求：{{
-                result.summary.affectedDemandIds.join('、') || '无'
-              }}<br />带宽损失 {{ result.summary.totalBandwidthLossKbps }} kbps</p
+            ><dl v-if="result.summary" class="impact-metrics">
+              <div><dt>受影响节点 / 链路</dt><dd>{{ result.summary.affectedNodeCount }} / {{ result.summary.affectedLinkCount }}</dd></div>
+              <div><dt>直接 / 间接</dt><dd>{{ result.summary.directCount }} / {{ result.summary.indirectCount }}</dd></div>
+              <div><dt>中断 / 降级节点</dt><dd>{{ reportValue(result.summary.interruptedNodeCount) }} / {{ reportValue(result.summary.degradedNodeCount) }}</dd></div>
+              <div><dt>带宽损失</dt><dd>{{ result.summary.totalBandwidthLossKbps }} kbps</dd></div>
+              <div><dt>受影响必要通联需求</dt><dd>{{ result.summary.affectedDemandIds.join('、') || '无' }}</dd></div>
+            </dl
             ><p
               v-else
               class="muted"
@@ -151,7 +150,7 @@
               :key="path.id"
               class="propagation-path"
               ><strong>{{ diagnosisLabel(path.level) }} · {{ path.faultKey }}</strong
-              ><p>{{ path.reason }}</p
+              ><p>{{ uiVisibleText(path.reason) }}</p
               ><ol
                 ><li
                   v-for="(step, i) in path.steps"
@@ -159,8 +158,8 @@
                   ><button
                     class="text-link"
                     @click="$emit('locate', step.objectType, step.objectId)"
-                    >{{ diagnosisLabel(step.objectType) }} {{ step.objectId }}</button
-                  ><small>{{ step.reason }}</small></li
+                    >{{ diagnosisLabel(step.objectType) }} {{ uiVisibleText(step.objectId) }}</button
+                  ><small>{{ uiVisibleText(step.reason) }}</small></li
                 ></ol
               ></article
             ><h4>节点清单</h4
@@ -173,7 +172,7 @@
               ><span
                 >{{ diagnosisLabel(node.affectType) }} · {{ diagnosisLabel(node.level) }} ·
                 {{ diagnosisLabel(node.state) }}</span
-              ><small>{{ node.reason }}</small
+              ><small>{{ uiVisibleText(node.reason) }}</small
               ><small v-if="node.detourRoute.length"
                 >备份：{{ node.detourRoute.join(' → ') }}</small
               ></button
@@ -193,7 +192,7 @@
                     : '主干属性未提供'
               }}</small
               ><small
-                >{{ link.reason }} · {{ reportValue(link.bandwidthLossKbps) }} kbps</small
+                >{{ uiVisibleText(link.reason) }} · {{ reportValue(link.bandwidthLossKbps) }} kbps</small
               ></button
             ><div class="buttons"
               ><button
@@ -218,7 +217,7 @@
               v-if="exportError"
               class="export-error"
               role="alert"
-              >影响文件导出失败：{{ exportError }}。可再次点击上方下载按钮重试。</p
+              >影响文件导出失败：{{ uiVisibleText(exportError) }}。可再次点击上方下载按钮重试。</p
             ></template
           ></template
         >
@@ -239,17 +238,21 @@
                 :key="i"
                 >{{ step }}</li
               ></ol
-            ><p
-              >备件：{{ suggestion.spares.join('、') || '未提供' }}<br />工具：{{
-                suggestion.tools.join('、') || '未提供'
-              }}<br />预计 {{ reportValue(suggestion.estimatedTimeMin) }} 分钟</p
-            ><p class="muted">图谱依据 {{ suggestion.tripleIds.join('、') || '未提供' }}</p
-            ><p
-              v-for="item in suggestion.similarCases"
-              :key="item.id"
-              >{{ item.id }} · {{ confidenceText(item.similarity) }}<br />{{ item.solution
-              }}<br />案例修复耗时：{{ caseRepairTimeText(item.repairTimeMin) }}</p
-            ></details
+            ><dl class="evidence-grid">
+              <dt>备件</dt><dd>{{ suggestion.spares.join('、') || '未提供' }}</dd>
+              <dt>工具</dt><dd>{{ suggestion.tools.join('、') || '未提供' }}</dd>
+              <dt>预计耗时</dt><dd>{{ reportValue(suggestion.estimatedTimeMin) }} 分钟</dd>
+              <dt>图谱依据</dt><dd>{{ suggestion.tripleIds.join('、') || '未提供' }}</dd>
+            </dl>
+            <div v-if="suggestion.similarCases.length" class="case-table">
+              <table><thead><tr><th>案例</th><th>相似度</th><th>修复耗时</th><th>处置方案</th></tr></thead>
+                <tbody><tr v-for="item in suggestion.similarCases" :key="item.id">
+                  <td>{{ item.id }}</td><td>{{ confidenceText(item.similarity) }}</td>
+                  <td>{{ caseRepairTimeText(item.repairTimeMin) }}</td><td>{{ item.solution }}</td>
+                </tr></tbody>
+              </table>
+            </div>
+            </details
           ></template
         > </div
       ><button
@@ -263,13 +266,13 @@
         :disabled="!reportReady"
         @click="$emit('report')"
         >{{ legacy ? '预览历史诊断报告' : '预览与下载完整报告' }}</button
-      ><p v-if="reportExportError" class="error" role="alert">{{ reportExportError }}</p
+      ><p v-if="reportExportError" class="error" role="alert">{{ uiVisibleText(reportExportError) }}</p
       ></template
     ></section
   >
 </template>
 <script setup lang="ts">
-import { uiEvidence, uiText } from '../services/ui-copy';
+import { uiVisibleText, uiEvidence, uiText } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 // 当前权限变化时仅禁用操作，保留表单输入。
 const auth = useAuthStore();
@@ -508,4 +511,25 @@ select {
   display: block;
   color: #9eb9cf;
 }
+
+.branch-summary { gap: 3px; padding-bottom: 6px; }
+.branch-row { grid-template-columns: 67px minmax(0, 1fr) auto; gap: 1px 6px; padding: 4px 6px; align-items: baseline; }
+.branch-row strong { white-space: nowrap; }
+.branch-row > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.branch-row small { grid-column: 2 / -1; font-size: var(--font-secondary); }
+.result-body, .result-body :is(td, th, .impact-row) { font-size: var(--font-control, 14px); }
+.result-body details { padding-block: 7px; }
+.evidence-grid { display: grid; grid-template-columns: minmax(75px, .75fr) minmax(0, 1.6fr); margin: 6px 0; }
+.evidence-grid > * { padding: 4px 5px; margin: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.evidence-grid dt { font-weight: 600; }
+.impact-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(107px, 1fr)); gap: 4px 8px; }
+.impact-metrics dd { margin: 1px 0 0; font-weight: 600; }
+.impact-row { grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 3px 8px; padding: 6px 8px; margin-bottom: 4px; }
+.impact-row:nth-of-type(odd) { background: color-mix(in srgb, var(--panel-bg, #162a43) 85%, var(--line)); }
+.impact-row small { font-size: var(--font-secondary, 13px); }
+.propagation-path small { display: inline; margin-left: 5px; }
+.case-table { overflow-x: auto; }
+.case-table table { border-collapse: collapse; width: 100%; }
+.case-table :is(th, td) { border-bottom: 1px solid var(--line); text-align: left; padding: 4px; }
+
 </style>

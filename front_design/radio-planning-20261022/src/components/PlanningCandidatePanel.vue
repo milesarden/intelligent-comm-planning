@@ -98,7 +98,7 @@
       <p
         v-if="view.notice"
         role="status"
-        >{{ view.notice }}</p
+        >{{ uiVisibleText(view.notice) }}</p
       >
       <div
         v-if="view.selected"
@@ -138,6 +138,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import AppTable from './AppTable.vue';
 import type { PlanningCandidatesView } from '../types/planning-candidates';
 import {

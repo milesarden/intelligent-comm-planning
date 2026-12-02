@@ -38,12 +38,12 @@
       v-if="store.notice"
       class="notice"
       role="status"
-      >{{ store.notice }}</p
+      >{{ uiVisibleText(store.notice) }}</p
     ><p
       v-if="store.error && !store.drawerOpen"
       class="kg-error"
       role="alert"
-      >{{ store.error }}</p
+      >{{ uiVisibleText(store.error) }}</p
     >
     <RequestState
       v-if="store.loading && !store.workspace"
@@ -52,7 +52,7 @@
     <RequestState
       v-else-if="store.loadError"
       state="error"
-      :message="store.loadError"
+      :message="uiVisibleText(store.loadError)"
       @retry="store.load"
     />
     <section
@@ -90,19 +90,14 @@
             ><small>{{ store.counts[name] }}</small></label
           >
           <label class="section-gap"
-            >实体类型<select
-              v-model="store.type"
-              @change="filtersChanged"
-              ><option value="">全部类型</option
-              ><option
-                v-for="t in store.catalog.types.filter((t) =>
-                  store.categories.includes(t.category),
-                )"
-                :key="t.id"
-                :value="t.id"
-                >{{ typeName(t.id) }}</option
-              ></select
-            ></label
+            >实体类型<AppSelect
+              :model-value="store.type"
+              label="实体类型"
+              placeholder="全部类型"
+              :options="[{ id: '', label: '全部类型' }, ...store.catalog.types.filter(t => store.categories.includes(t.category)).map(t => ({ id: t.id, label: typeName(t.id) }))]"
+              filter
+              @update:model-value="store.type = $event; filtersChanged()"
+            /></label
           >
           <form
             class="kg-search"
@@ -127,6 +122,7 @@
             ><span v-else>{{ store.querying ? '正在检索…' : '检索结果未就绪' }}</span
             ><small>每页 20 条</small></div
           >
+          <div class="kg-entity-scroll">
           <button
             v-for="e in store.search?.items"
             :key="e.id"
@@ -150,6 +146,7 @@
               ></template
             ><p v-else>暂无相似推荐</p></div
           >
+          </div>
           <div class="kg-pager"
             ><button
               class="btn small"
@@ -204,7 +201,7 @@
             v-if="store.queryError"
             class="kg-error"
             role="alert"
-            >{{ store.queryError
+            >{{ uiVisibleText(store.queryError)
             }}<button
               class="text-link"
               @click="store.retryBrowse"
@@ -287,7 +284,7 @@
             </figure
             ><dl class="kv section-gap"
               ><dt>类型</dt><dd>{{ typeName(store.detail.entity.type) }}</dd
-              ><dt>发布快照</dt><dd>{{ store.detail.versionId }}</dd
+              ><dt>发布快照</dt><dd>{{ uiVisibleText(store.detail.versionId) }}</dd
               ><dt>关键词</dt><dd>{{ store.detail.entity.keywords.map(knowledgeText).join('、') || '未提供' }}</dd
               ><dt>来源</dt><dd>{{ knowledgeSource(store.detail.entity.source) }}</dd></dl
             ><h4 class="section-gap">知识说明</h4
@@ -353,16 +350,10 @@
       <template v-else-if="tab === '知识维护'">
         <div class="panel-body toolbar spread"
           ><span class="muted">草稿与送审内容独立于发布库；旧基线变更需重新新建并送审。</span
-          ><select
-            v-model="stateFilter"
-            aria-label="按知识变更状态筛选"
-            ><option value="">全部状态</option
-            ><option value="DRAFT">草稿</option
-            ><option value="PENDING">待审核</option
-            ><option value="APPROVED">审核通过</option
-            ><option value="REJECTED">已驳回</option
-            ><option value="PUBLISHED">已发布</option></select
-          ></div
+          ><AppSelect v-model="stateFilter" label="按知识变更状态筛选" placeholder="全部状态"
+            :options="[{ id: '', label: '全部状态' }, { id: 'DRAFT', label: '草稿' }, { id: 'PENDING', label: '待审核' },
+              { id: 'APPROVED', label: '审核通过' }, { id: 'REJECTED', label: '已驳回' }, { id: 'PUBLISHED', label: '已发布' }]"
+          /></div
         >
         <p
           v-if="store.openingChangeId"
@@ -491,6 +482,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppSelect from "../components/AppSelect.vue";
 import { useAuthStore } from '../stores/auth';
 import { env } from '../config/env';
 import { computed, inject, ref, watch } from 'vue';
@@ -882,4 +875,15 @@ watch(
   .kg-filters { max-height: 300px; border-right: 0; border-bottom: 1px solid var(--kg-border); }
   .kg-detail { grid-column: auto; }
 }
+
+.kg-filters { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+.kg-filters > :not(.kg-entity-scroll) { flex-shrink: 0; }
+.kg-entity-scroll { min-height: 0; flex: 1 1 0; overflow: auto; scrollbar-gutter: stable; }
+.kg-pager { padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--kg-border); }
+.kg-workspace { min-height: 0; }
+@media (max-width: 760px) {
+  .kg-workspace { min-height: 430px; }
+  .kg-filters { max-height: 420px; }
+}
+
 </style>

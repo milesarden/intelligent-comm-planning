@@ -12,6 +12,7 @@ import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
 
+from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -133,12 +134,15 @@ def source_detail(plan_id, *, require_current=True):
 
 
 def context():
+    from . import fault_symptom_catalog
+
     revision = _workspace()
-    with get_session_factory()() as session:
+    with get_session_factory().begin() as session:
         latest = session.scalar(select(FaultRun.id).order_by(FaultRun.started_at.desc()).limit(1))
+        symptoms = fault_symptom_catalog.options(session, fault._symptom_catalog(session))
     return {"revision": f"SR5-{revision}", "error": None, "presets": [], "legacy": [], "sources": sources(),
         "dataOrigin": "SAMPLE", "capabilities": {"demoControls": False, "twoStep": True},
-        "symptoms": [{"id": key, "label": value} for key, value in fault._symptom_catalog()["symptoms"].items()],
+        "symptoms": symptoms,
         "interferenceIds": [r["interference_id"] for r in frontend_integration._rows("interferences")], "latestRunId": latest}
 
 
@@ -181,21 +185,34 @@ def catalog(kind, page: FaultPage):
     return {"items": items, "total": total, "pageNum": page.pageNum, "pageSize": page.pageSize}
 
 
+class DraftFieldError(FaultPlanSourceError):
+    def __init__(self, message, index, field, code=1001, status=422):
+        super().__init__(code, message, status)
+        self.detail = {"index": index, "field": field}
+
+
 def validate(draft: FaultDraft, *, symptom_catalog=None):
     with get_session_factory()() as session:
         plan = session.get(PlanningPlan, draft.planId)
         if plan is None:
             fail("源方案不存在", 2001, 404)
-        source = load_plan_source(plan.task_id, plan.plan_id)
+        try:
+            source = load_plan_source(plan.task_id, plan.plan_id)
+        except FaultPlanSourceError as exc:
+            if exc.code == 1205:
+                fail(f'方案「{plan.name}（{plan.plan_id}）」的资源版本已变化，请在网络规划重新计算并转正，或改选有效确认方案。', exc.code, exc.status)
+            raise
     faults = []
     seen = set()
     interferences = {r["interference_id"] for r in frontend_integration._rows("interferences")}
-    for f in draft.faults:
-        if (f.objectType, f.objectId) in seen or len(set(f.symptomIds)) != len(f.symptomIds):
-            fail("故障对象或现象 ID 不能重复")
+    for index, f in enumerate(draft.faults):
+        if (f.objectType, f.objectId) in seen:
+            raise DraftFieldError(f"故障对象 {f.objectId} 在场景内重复，请合并为一行。", index, "object_id")
+        if len(set(f.symptomIds)) != len(f.symptomIds):
+            raise DraftFieldError("故障现象编号重复，请保留每个编号一次。", index, "symptom_ids")
         seen.add((f.objectType, f.objectId))
         if f.interferenceId is not None and (f.faultType != "EMI" or f.interferenceId not in interferences):
-            fail("干扰源不在当前资源中或不是干扰故障")
+            raise DraftFieldError(f"干扰源 {f.interferenceId} 不在当前资源中，或故障类型不是电磁干扰。请核对干扰源编号与故障类型；无需绑定时留空。", index, "interference_id")
         faults.append({"object_type": f.objectType, "object_id": f.objectId, "fault_type": f.faultType,
                        "symptom_ids": f.symptomIds, "occur_time": f.occurTime, "interference_id": f.interferenceId})
     snap = {"scenario_name": draft.name.strip(), "description": draft.description, "faults": faults}
@@ -205,8 +222,26 @@ def validate(draft: FaultDraft, *, symptom_catalog=None):
     try:
         fault._catalog_engine(catalog, source["network"]).validate(snap)
     except fault.FaultInputError as exc:
+        detail = exc.detail or {}
+        index = detail.get("index")
+        field = detail.get("field")
+        if field == "object_id" and isinstance(index, int):
+            item = faults[index]
+            kind = {"NODE": "站点", "DEVICE": "设备", "LINK": "链路"}[item["object_type"]]
+            meta = source["meta"]
+            examples = "、".join(detail["example_ids"])
+            guidance = (
+                f'在当前所选方案「{meta["name"]}（{meta["plan_id"]}）」的冻结网络中未找到{kind} {item["object_id"]}。'
+                '可能是绑定的方案或丘陵／平原例程不匹配，或台账变更后此对象未纳入新方案。'
+                f'当前方案可用{kind}共 {detail["available_count"]} 个'
+                + (f'，示例：{examples}。' if examples else '。')
+                + '请改选包含该对象的有效确认方案，或下载当前方案模板，按有效编号修改文件后重新预检。'
+            )
+            raise fault.FaultInputError(guidance, exc.code, detail) from exc
         if exc.code == 1203:
-            fail(str(exc), 1203, 409)
+            raise DraftFieldError(str(exc), index, field or "symptom_ids", 1203, 409) from exc
+        if field == "symptom_ids":
+            raise fault.FaultInputError(str(exc) + "。请在故障场景配置中核对适用本对象的现象编号，再修正文件。", exc.code, detail) from exc
         raise
     snap["symptom_catalog"] = deepcopy(catalog)
     return source, snap
@@ -442,6 +477,24 @@ def _launch(stage, run_id):
             setattr(run, "diagnosis" if stage == "diagnosis" else "impact", {"status": "FAILED", "progress": 0, "error": str(exc)})
 
 
+def _csv_source_rows(contents):
+    reader = csv.reader(io.StringIO(contents.decode("utf-8-sig")))
+    rows = []
+    while True:
+        number = reader.line_num + 1
+        row = next(reader, None)
+        if row is None:
+            return rows
+        rows.append((number, row))
+
+
+IMPORT_FIELDS = {
+    "name": "scenario_name", "description": "description", "planId": "planId",
+    "objectType": "object_type", "objectId": "object_id", "faultType": "fault_type",
+    "symptomIds": "symptom_ids", "occurTime": "occur_time", "interferenceId": "interference_id",
+}
+
+
 def import_preview(payload):
     name, plan_id = payload.get("name", ""), payload.get("planId")
     try:
@@ -449,10 +502,10 @@ def import_preview(payload):
     except (ValueError, TypeError):
         fail("文件编码无效")
     if len(contents) > 5*1024*1024:
-        fail("单文件不能超过 5 MiB")
+        fail("单文件不能超过 5 MB")
     if name.lower().endswith(".csv"):
         try:
-            rows = list(csv.reader(io.StringIO(contents.decode("utf-8-sig"))))
+            rows = _csv_source_rows(contents)
         except (UnicodeError, csv.Error):
             fail("CSV 必须为合法 UTF-8 文件")
     elif name.lower().endswith(".xlsx"):
@@ -465,10 +518,10 @@ def import_preview(payload):
             if sheet.max_row > 401 or sheet.max_column != len(HEADERS):
                 fail("工作表超出模板行列范围")
             rows = []
-            for cells in sheet.iter_rows():
+            for number, cells in enumerate(sheet.iter_rows(), 1):
                 if any(c.data_type == "f" for c in cells):
-                    fail("导入不接受公式")
-                rows.append([c.value for c in cells])
+                    fail(f"第 {number} 行包含公式。请将公式结果粘贴为值后再导入。")
+                rows.append((number, [c.value for c in cells]))
             book.close()
         except FaultPlanSourceError:
             raise
@@ -476,10 +529,10 @@ def import_preview(payload):
             fail("XLSX 无法解析：" + str(exc))
     else:
         fail("仅支持 CSV 或 XLSX 文件")
-    if not rows or rows[0] != HEADERS or len(rows) > 401:
+    if not rows or rows[0][1] != HEADERS or len(rows) > 401:
         fail("表头不匹配或超过 400 条故障行")
     groups, issues = {}, []
-    for number, row in enumerate(rows[1:], 2):
+    for number, row in rows[1:]:
         if not any(v not in (None, "") for v in row):
             continue
         if len(row) != len(HEADERS):
@@ -490,19 +543,35 @@ def import_preview(payload):
         if not key:
             issues.append({"row": number, "field": "scenario_key", "message": "场景分组不能为空"})
             continue
-        draft = groups.setdefault(key, {"name": data["scenario_name"], "description": data["description"], "planId": plan_id, "faults": []})
+        draft, row_numbers = groups.setdefault(key, ({"name": data["scenario_name"], "description": data["description"], "planId": plan_id, "faults": []}, []))
         if draft["name"] != data["scenario_name"] or draft["description"] != data["description"]:
-            issues.append({"row": number, "field": "scenario_name", "message": "同组名称和备注必须一致"})
+            issues.append({"row": number, "scenarioName": draft["name"] or key, "field": "scenario_name", "message": "同组名称和备注必须一致"})
+        row_numbers.append(number)
         draft["faults"].append({"objectType": data["object_type"], "objectId": data["object_id"], "faultType": data["fault_type"],
             "symptomIds": list(filter(None, data["symptom_ids"].split(";"))), "occurTime": data["occur_time"] or None, "interferenceId": data["interference_id"] or None})
-    drafts = list(groups.values())
+    drafts = [draft for draft, _ in groups.values()]
     if not 1 <= len(drafts) <= 20:
         issues.append({"field": "scenarios", "message": "每批需 1 至 20 个场景"})
-    for number, draft in enumerate(drafts, 1):
+
+    def add_issue(rows, scenario, field, message, index=None):
+        number = rows[index] if isinstance(index, int) and 0 <= index < len(rows) else rows[0]
+        issues.append({"row": number, "scenarioName": scenario, "field": field, "message": message})
+
+    for key, (draft, source_rows) in groups.items():
+        scenario = draft["name"] or key
         try:
             validate(FaultDraft.model_validate(draft))
-        except Exception as exc:
-            issues.append({"row": number, "field": "draft", "message": str(exc)})
+        except ValidationError as exc:
+            for error in exc.errors():
+                loc = error["loc"]
+                fault_index = loc[1] if len(loc) > 1 and loc[0] == "faults" else None
+                key_name = loc[2] if fault_index is not None and len(loc) > 2 else loc[0] if loc else "name"
+                field = IMPORT_FIELDS.get(key_name, "faults")
+                add_issue(source_rows, scenario, field, "字段格式或长度无效，请按当前方案模板核对。", fault_index)
+        except (fault.FaultInputError, FaultPlanSourceError) as exc:
+            detail = getattr(exc, "detail", None) or {}
+            default_field = "planId" if isinstance(exc, FaultPlanSourceError) else "scenario_name"
+            add_issue(source_rows, scenario, detail.get("field", default_field), str(exc), detail.get("index"))
     return {"fileName": name, "drafts": drafts, "issues": issues, "matches": [False]*len(drafts)}
 
 

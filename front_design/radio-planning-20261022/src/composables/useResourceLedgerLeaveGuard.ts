@@ -43,7 +43,7 @@ export function useResourceLedgerLeaveGuard(checks: () => readonly ResourceLedge
     }
   });
   const unload = (event: BeforeUnloadEvent) => {
-    if (!dirty() && !busy()) return;
+    if (auth.sceneRedirecting || (!dirty() && !busy())) return;
     event.preventDefault();
     event.returnValue = '';
   };

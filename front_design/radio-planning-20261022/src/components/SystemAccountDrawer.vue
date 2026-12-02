@@ -42,7 +42,7 @@
     <p
       v-if="store.error"
       role="alert"
-      >{{ store.error }}</p
+      >{{ uiVisibleText(store.error) }}</p
     >
     <template #footer
       ><button
@@ -60,6 +60,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { useSystemStore } from '../stores/system';
 import AppDrawer from './AppDrawer.vue';
 import { onBeforeUnmount, ref, watch } from 'vue';

@@ -14,8 +14,8 @@
         :stale="store.stale"
       />
       <p class="muted section-gap"
-        >作者：{{ author }} · 基线：{{ store.draft.baseVersionId }} · 修订：{{
-          store.change?.revision ?? '尚未保存'
+        >作者：{{ author }} · 基线：{{ uiVisibleText(store.draft.baseVersionId) }} · 修订：{{
+          uiVisibleText(store.change?.revision ?? '尚未保存')
         }}</p
       >
       <p
@@ -29,7 +29,7 @@
         class="error"
         role="alert"
         tabindex="-1"
-        >{{ knowledgeText(store.error) }}</p
+        >{{ uiVisibleText(knowledgeText(store.error)) }}</p
       >
       <ul
         v-if="store.issues.length"
@@ -40,7 +40,7 @@
           ><button
             class="text-link"
             @click="locate(issue.objectId, issue.field)"
-            >{{ issue.objectId }} · {{ knowledgeAttributeName(issue.field) }}：{{ knowledgeText(issue.message) }}</button
+            >{{ uiVisibleText(issue.objectId) }} · {{ knowledgeAttributeName(issue.field) }}：{{ uiVisibleText(knowledgeText(issue.message)) }}</button
           ></li
         ></ul
       >
@@ -68,34 +68,18 @@
           @click="addRelation"
           >新增关系</button
         >
-        <select
-          v-memo="[availableEntities, addEntityId, store.locked]"
-          v-model="addEntityId"
-          aria-label="选择已有实体加入编辑"
-          :disabled="store.locked"
-          @change="editExisting('entities', addEntityId)"
-          ><option value="">修改已有实体…</option
-          ><option
-            v-for="e in availableEntities"
-            :key="e.id"
-            :value="e.id"
-            >{{ e.label }}</option
-          ></select
-        >
-        <select
-          v-memo="[availableRelations, addRelationId, store.locked]"
-          v-model="addRelationId"
-          aria-label="选择已有关系加入编辑"
-          :disabled="store.locked"
-          @change="editExisting('relations', addRelationId)"
-          ><option value="">修改已有关系…</option
-          ><option
-            v-for="r in availableRelations"
-            :key="r.id"
-            :value="r.id"
-            >{{ r.label }}</option
-          ></select
-        >
+        <AppSelect
+          :model-value="addEntityId" :options="availableEntities"
+          label="选择已有实体加入编辑" placeholder="修改已有实体…"
+          :disabled="locked" in-drawer filter
+          @update:model-value="editExisting('entities', $event)"
+        />
+        <AppSelect
+          :model-value="addRelationId" :options="availableRelations"
+          label="选择已有关系加入编辑" placeholder="修改已有关系…"
+          :disabled="locked" in-drawer filter
+          @update:model-value="editExisting('relations', $event)"
+        />
       </div>
       <details
         v-for="(e, i) in store.draft.entities"
@@ -116,17 +100,11 @@
               @input="!locked && (e.name = ($event.target as HTMLInputElement).value)"
           /></label>
           <label class="full"
-            >类型 / 图谱<select
-              :value="e.type"
-              :disabled="locked || !e.id.startsWith('new:')"
-              @change="changeType(e, ($event.target as HTMLSelectElement).value)"
-              ><option
-                v-for="t in store.catalog.types"
-                :key="t.id"
-                :value="t.id"
-                >{{ t.category }} · {{ knowledgeTypeName(t.id, t.name) }}</option
-              ></select
-            ></label
+            >类型 / 图谱<AppSelect
+              :model-value="e.type" label="类型 / 图谱" :options="entityTypes"
+              :disabled="locked || !e.id.startsWith('new:')" in-drawer filter
+              @update:model-value="!locked && e.id.startsWith('new:') && changeType(e, $event)"
+            /></label
           >
           <label class="full"
             >描述<textarea
@@ -154,19 +132,10 @@
           <label
             v-if="e.category === '设备知识'"
             class="full"
-            >适用设备型号（可多选）<select
-              multiple
-              size="4"
-              :value="e.modelIds"
-              :disabled="locked"
-              @change="models(e, $event)"
-              ><option
-                v-for="m in store.catalog.models"
-                :key="m.id"
-                :value="m.id"
-                >{{ m.id }} · {{ knowledgeAttributeValue(m.name, 'model_name') }}</option
-              ></select
-            ></label
+            >适用设备型号（可多选）<AppMultiSelect
+              :model-value="e.modelIds" label="适用设备型号" :options="deviceModels"
+              :disabled="locked" @update:model-value="!locked && (e.modelIds = $event)"
+            /></label
           >
         </div>
         <!-- 步骤只是实体草稿字段，沿用原有未保存保护及审核锁定。 -->
@@ -259,28 +228,22 @@
           <label class="full"
             >头实体<KnowledgeEndpointSelect
               :ref="el => rememberField(r.id, 'head', el)"
-              v-model="r.head"
+              v-model="r.head" label="关系起点实体"
               :options="endpoints"
               :disabled="locked"
             /></label
           >
           <label class="full"
-            >关系类型<select
-              :ref="el => rememberField(r.id, 'type', el)"
-              v-model="r.type"
-              :disabled="locked"
-              ><option
-                v-for="t in store.catalog.relationTypes"
-                :key="t.id"
-                :value="t.id"
-                >{{ knowledgeRelationName(t.id, t.name) }}</option
-              ></select
-            ></label
+            >关系类型<AppSelect
+              :ref="el => rememberField(r.id, 'type', el)" :model-value="r.type"
+              label="关系类型" :options="relationTypes" :disabled="locked" in-drawer filter
+              @update:model-value="!locked && (r.type = $event)"
+            /></label
           >
           <label class="full"
             >尾实体<KnowledgeEndpointSelect
               :ref="el => rememberField(r.id, 'tail', el)"
-              v-model="r.tail"
+              v-model="r.tail" label="关系终点实体"
               :options="endpoints"
               :disabled="locked"
             /></label
@@ -341,7 +304,7 @@
           v-for="s in store.change.submissions"
           :key="s.number"
           class="submission"
-          ><strong>第 {{ s.number }} 次 · 修订 {{ s.revision }}</strong
+          ><strong>第 {{ s.number }} 次 · 修订 {{ uiVisibleText(s.revision) }}</strong
           ><KnowledgeStateBadge :state="s.outcome" /><p
             >{{ s.time }} ·
             {{ knowledgeText(store.actorName(s.actorId, 'submit:' + store.change.id + ':' + s.number)) }}</p
@@ -374,7 +337,7 @@
       </p><p v-if="store.receiptPending" class="muted save-feedback" role="status">
         保存已受理，但详情尚未核实。可关闭后重新读取，请勿重复提交。
       </p><p v-if="store.error" class="error save-feedback" role="status">
-        操作未完成：{{ knowledgeText(store.error) }}
+        操作未完成：{{ uiVisibleText(knowledgeText(store.error)) }}
         <button class="text-link" @click="showSaveError">查看问题</button>
       </p><p v-if="store.error.includes('没有可保存的知识变更') || store.error.includes('没有相对已发布基线的实际修改')" class="muted save-feedback">
         仅选择已有实体或关系不会产生新知识。请修改内容后再保存，或关闭时选择“放弃输入”。
@@ -438,6 +401,9 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppSelect from "./AppSelect.vue";
+import AppMultiSelect from "./AppMultiSelect.vue";
 // 统一生成 UUID，兼容局域网 HTTP 访问。
 import { randomUuid } from '../services/random-uuid';
 import { useAuthStore } from '../stores/auth';
@@ -473,8 +439,8 @@ const activeRelationId = ref<string | null>(null);
 let focusSerial = 0;
 function rememberField(id: string, field: string, element: unknown) {
   const key = id + ':' + field;
-  const input = (element as { $el?: HTMLElement } | null)?.$el ?? element;
-  if (input) fieldElements.set(key, input as HTMLElement);
+  const input = ((element as { $el?: HTMLElement } | null)?.$el ?? element) as HTMLElement | null;
+  if (input) fieldElements.set(key, input.querySelector?.<HTMLElement>('[role="combobox"]') ?? input);
   else fieldElements.delete(key);
 }
 watch(
@@ -559,6 +525,15 @@ const availableRelations = computed(() => {
   const ids = new Set(store.draft?.relations.map((r) => r.id));
   return relationOptions.value.filter((r) => !ids.has(r.id));
 });
+const entityTypes = computed(() => store.catalog.types.map(t => ({
+  id: t.id, label: t.category + ' · ' + knowledgeTypeName(t.id, t.name),
+})));
+const relationTypes = computed(() => store.catalog.relationTypes.map(t => ({
+  id: t.id, label: knowledgeRelationName(t.id, t.name),
+})));
+const deviceModels = computed(() => store.catalog.models.map(m => ({
+  id: m.id, label: m.id + ' · ' + knowledgeAttributeValue(m.name, 'model_name'),
+})));
 const endpoints = computed(() => [
   ...new Map(
     [...entityOptions.value, ...(store.draft?.entities ?? []).map((e) => ({
@@ -636,9 +611,6 @@ function keywords(e: KnowledgeEntity, event: Event) {
     .split(/[，,;]/)
     .map((s) => s.trim())
     .filter(Boolean);
-}
-function models(e: KnowledgeEntity, event: Event) {
-  e.modelIds = Array.from((event.target as HTMLSelectElement).selectedOptions).map((o) => o.value);
 }
 function canRemove(id: string) {
   return ![...(store.baseline?.entities ?? []), ...(store.baseline?.relations ?? [])].some(

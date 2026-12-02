@@ -25,7 +25,7 @@ export function useTaskPlanningLeaveGuard() {
     if (!failure && from.path === '/planning' && to.path !== '/planning') { planning.discardAdjustment(); task.discardDraft(); }
     else planning.resumeAutomaticPreview();
   });
-  const beforeUnload = (event: BeforeUnloadEvent) => { if (task.dirty || task.busy || planning.busy || task.pendingSave || planning.pending) { event.preventDefault(); event.returnValue = ''; } };
+  const beforeUnload = (event: BeforeUnloadEvent) => { if (!auth.sceneRedirecting && (task.dirty || task.busy || planning.busy || task.pendingSave || planning.pending)) { event.preventDefault(); event.returnValue = ''; } };
   onMounted(() => window.addEventListener('beforeunload', beforeUnload));
   onBeforeRouteLeave(async () => {
     if (auth.bypassLeave) return true; await auth.check(); if (auth.blocked || task.busy || planning.busy || task.pendingSave || planning.pending) return false;

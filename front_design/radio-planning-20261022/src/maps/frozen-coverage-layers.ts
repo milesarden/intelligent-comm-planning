@@ -1,3 +1,4 @@
+import { attenuateCoverageColor, coverageBoundary, coverageFieldColor, receivedPowerColor, receivedPowerScale, coverageOpacity, coverageShadowOpacity, coverageStrength } from './frozen-coverage-palette';
 import GeoJSON from 'ol/format/GeoJSON';
 import VectorSource from 'ol/source/Vector';
 import VectorLayer from 'ol/layer/Vector';
@@ -71,29 +72,46 @@ export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:str
       &&isLocalTerrainCell(feature,device,provenance.parameters,provenance.dem_bbox))))??[];
   const drawable=modern&&overlay.display==='boundary'?coverageOutline(features):features;
   const source=new VectorSource({features:new GeoJSON().readFeatures({type:'FeatureCollection',features:drawable},{dataProjection:'EPSG:4326',featureProjection:'EPSG:3857'})});
-  let fieldMin=Infinity,fieldMax=-Infinity;
-  for(const feature of features){const value=feature.properties.field_strength_dbuvm;if(typeof value==='number'&&Number.isFinite(value)){fieldMin=Math.min(fieldMin,value);fieldMax=Math.max(fieldMax,value);}}
+  let minPower = Infinity, maxPower = -Infinity;
+  for (const feature of features) {
+    const power = feature.properties.rx_power_dbm;
+    if (typeof power === 'number' && Number.isFinite(power)) {
+      minPower = Math.min(minPower, power);
+      maxPower = Math.max(maxPower, power);
+    }
+  }
+  const scale = receivedPowerScale(minPower, maxPower);
   const styles=new Map<string,Style>();
   const layer=new VectorLayer({source,zIndex:25,style:feature=>{
     if(modern){
       const mode=overlay.display??'strength',grade=String(feature.get('strength_class'));
-      const field=feature.get('field_strength_dbuvm');
-      // 热力图按绝对预测场强的本设备显示范围着色，与余量分级视图区分。
-      const ramp=typeof field==='number'&&fieldMax>fieldMin?Math.max(0,Math.min(1,(field-fieldMin)/(fieldMax-fieldMin))):0.5;
-      const color=mode==='field'?`hsla(${Math.round(28+112*ramp)},75%,${Math.round(62-30*ramp)}%,0.65)`
-        :({STRONG:'#22a05a',MEDIUM:'#f0c541',WEAK:'#ee8735'}[grade]??'#ee8735');
-      const key=`${mode}:${color}`;let style=styles.get(key);
-      if(!style){style=new Style({fill:mode==='boundary'?undefined:new Fill({color:color.startsWith('#')?color+'99':color}),
-        stroke:mode==='boundary'||feature.get('surface_kind')!=='TERRAIN_CELL'?new Stroke({color:mode==='boundary'?'#9be5af':color,width:mode==='boundary'?1.5:0.6}):undefined});styles.set(key,style);}
+      const power = feature.get('rx_power_dbm');
+      if (mode === 'field' && !Number.isFinite(power)) return undefined;
+      const shadow=feature.get('surface_kind')==='TERRAIN_CELL' && feature.get('los')===false && feature.get('propagation_mode')!=='SKYWAVE';
+      const signalColor = mode === 'field' ? receivedPowerColor(power, scale)
+        : coverageStrength[grade as keyof typeof coverageStrength] ?? coverageStrength.WEAK;
+      const color = shadow && mode !== 'field' ? attenuateCoverageColor(signalColor) : signalColor;
+      const alpha = (shadow ? coverageShadowOpacity : coverageOpacity) / 255;
+      const key = `${mode}:${color}:${alpha}`;
+      let style = styles.get(key);
+      if (!style) {
+        style = new Style({
+          fill: mode === 'boundary' ? undefined : new Fill({ color: [...color, alpha] }),
+          stroke: mode === 'boundary' || feature.get('surface_kind') !== 'TERRAIN_CELL'
+            ? new Stroke({ color: mode === 'boundary' ? [...coverageBoundary, 0.86] : [...color, alpha],
+              width: mode === 'boundary' ? 1.5 : 0.6 }) : undefined,
+        });
+        styles.set(key, style);
+      }
       return style;
     }
     const margin=feature.get('margin_db'),bucket=typeof margin==='number'?Math.max(0,Math.min(3,Math.floor(margin/10))):-1;
     const key=String(bucket);let style=styles.get(key);
-    if(!style){const colors=['#e4b55b','#79cbb4','#48b9cd','#559ee0'],color=bucket<0?'#67bed0':colors[bucket];
-      style=new Style({image:new Circle({radius:3,fill:new Fill({color}),stroke:new Stroke({color:'#102538',width:0.5})}),fill:new Fill({color:bucket<0?'#67bed026':'#67bed03a'}),stroke:new Stroke({color,width:1})});styles.set(key,style);
+    if(!style){const color=coverageFieldColor(Math.max(0,bucket)/3);
+      style=new Style({image:new Circle({radius:3,fill:new Fill({color:[...color,1]}),stroke:new Stroke({color:'#102538',width:0.5})}),fill:new Fill({color:[...color,0.3]}),stroke:new Stroke({color:[...color,0.9],width:1})});styles.set(key,style);
     }return style;
   }});
-  // 仅同版、已筛选的V6真实矩形cell采用展示平滑；旧几何及无画布环境沿原路径。
+  // 仅同版、已筛选的 V6 真实矩形格面栅格化；旧几何及无画布环境沿原路径。
   if(local&&device&&features.length){
     const key=JSON.stringify([overlay.anchor,overlay.bandwidthSelection??null,device.device_id]);
     const raster=cachedCoverageRaster(key,features,overlay.display??'strength',provenance.dem_bbox);

@@ -6,7 +6,7 @@
     @update:visible="!$event && store.closeVersion()"
     ><template v-if="version"
       ><dl class="kv"
-        ><dt>版本 ID</dt><dd>{{ version.id }}</dd
+        ><dt>版本 ID</dt><dd>{{ uiVisibleText(version.id) }}</dd
         ><dt>状态</dt><dd>{{ version.id === store.current?.id ? '当前已发布' : '历史已发布' }}</dd
         ><dt>类型</dt
         ><dd>{{
@@ -17,8 +17,8 @@
               : '审核发布'
         }}</dd
         ><dt>父版本</dt><dd>{{ version.parentId ?? '无' }}</dd
-        ><dt>恢复来源</dt><dd>{{ version.restoredFromVersionId ?? '不适用' }}</dd
-        ><dt>发布人</dt><dd>{{ knowledgeText(store.actorName(version.actorId, 'version:' + version.id)) }}</dd
+        ><dt>恢复来源</dt><dd>{{ uiVisibleText(version.restoredFromVersionId ?? '不适用') }}</dd
+        ><dt>发布人</dt><dd>{{ uiVisibleText(knowledgeText(store.actorName(version.actorId, 'version:' + version.id))) }}</dd
         ><dt>发布时间</dt><dd>{{ version.time }}</dd
         ><dt>摘要</dt><dd>{{ knowledgeText(version.summary) }}</dd
         ><dt>关联变更单</dt><dd>{{ version.changeId ?? '无' }}</dd></dl
@@ -33,7 +33,7 @@
         ><p
           v-for="s in store.historyChange?.submissions"
           :key="s.number"
-          >第 {{ s.number }} 次 / 修订 {{ s.revision }} ·
+          >第 {{ s.number }} 次 / 修订 {{ uiVisibleText(s.revision) }} ·
           {{
             s.outcome === 'APPROVED'
               ? '审核通过'
@@ -122,7 +122,7 @@
         v-if="store.error"
         class="error"
         role="alert"
-        >{{ knowledgeText(store.error) }}</p
+        >{{ uiVisibleText(knowledgeText(store.error)) }}</p
       ></template
     ><template #footer
       ><button
@@ -145,6 +145,7 @@
   >
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 // 当前权限变化时仅禁用操作，保留表单输入。
 const auth = useAuthStore();

@@ -5,7 +5,7 @@
       <label>新密码<input v-model="next" type="password" autocomplete="new-password" required :disabled="busy || disabled" maxlength="256" /></label>
       <label>确认新密码<input v-model="confirm" type="password" autocomplete="new-password" required :disabled="busy || disabled" maxlength="256" /></label>
       <p class="muted">密码长度为 8–128 个字符。</p>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="error" role="alert">{{ uiVisibleText(error) }}</p>
       <p v-if="mode === 'ADMIN'" class="muted">维护后目标账号的旧会话失效，下次登录须修改本人密码。</p>
       <button class="btn primary" type="submit" :disabled="busy || disabled || !valid"><i class="pi pi-key" />{{ busy ? '正在提交' : '提交密码' }}</button>
     </form>
@@ -13,6 +13,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { PasswordFields } from '../types/local-identity';
 import type { SystemResult } from '../types/system';

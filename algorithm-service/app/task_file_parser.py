@@ -392,7 +392,7 @@ def parse_task_files(files: list[tuple[str, bytes]], defaults: dict) -> dict:
     if (not isinstance(files, list) or not 1 <= len(files) <= 2
             or any(not isinstance(file, tuple) or len(file) != 2 or not isinstance(file[0], str)
                    or not isinstance(file[1], bytes) or not file[1] or len(file[1]) > MAX_FILE_BYTES for file in files)):
-        raise TaskFileError("请选择一个XLSX或配套两个CSV，单文件最多5MiB", "IMPORT_LIMIT")
+        raise TaskFileError("请选择一个XLSX或配套两个CSV，单文件最多5 MB", "IMPORT_LIMIT")
     if any(not name or re.search(r"[/\\\x00-\x1f]", name) for name, _data in files):
         raise TaskFileError("文件名不能包含目录或控制字符")
     tables, issues, notes = {}, [], []
@@ -615,5 +615,5 @@ def build_task_template(format: str, kind: str, input: dict, *, task_id: str = "
         finally:
             book.close()
     if len(data) > MAX_FILE_BYTES:
-        raise TaskFileError("生成的单文件超过5MiB", "IMPORT_LIMIT")
+        raise TaskFileError("生成的单文件超过5 MB", "IMPORT_LIMIT")
     return {"name": name, "mime": mime, "bytes": data}

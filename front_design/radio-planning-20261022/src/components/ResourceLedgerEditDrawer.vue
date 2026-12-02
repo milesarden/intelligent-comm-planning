@@ -14,7 +14,7 @@
       v-if="editor.error"
       class="error"
       role="alert"
-      >{{ editor.error }}</p
+      >{{ uiVisibleText(editor.error) }}</p
     >
     <button
       v-if="!editor.loading && !editor.form"
@@ -119,7 +119,7 @@
             )"
             :key="issue.message"
             class="error"
-            >{{ issue.message }}</small
+            >{{ uiVisibleText(issue.message) }}</small
           >
         </label>
         <button
@@ -140,15 +140,15 @@
             class="text-link"
             :disabled="editor.busy"
             @click="focusIssue(issue.field)"
-            >{{ issue.objectId }} / {{ issue.field }}</button
-          ><span v-else>{{ issue.objectId }} / {{ issue.field }}</span
-          >：{{ issue.message }}</li
+            >{{ uiVisibleText(issue.objectId) }} / {{ issue.field }}</button
+          ><span v-else>{{ uiVisibleText(issue.objectId) }} / {{ issue.field }}</span
+          >：{{ uiVisibleText(issue.message) }}</li
         ></ul
       >
       <p
         v-if="editor.message"
         role="status"
-        >{{ editor.message }}</p
+        >{{ uiVisibleText(editor.message) }}</p
       >
     </template>
     <template #footer
@@ -165,7 +165,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { maintenanceModes } from '../services/device-maintenance';

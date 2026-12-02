@@ -212,5 +212,5 @@ def export_file(query):
         book.close()
         data, mime = output.getvalue(), XLSX_MIME
     if not data or len(data) > MAX_FILE_BYTES:
-        raise ResourceDatasetError("导出文件为空或超过 20 MiB，未生成截断文件", 1001, 413)
+        raise ResourceDatasetError("导出文件为空或超过 20 MB，未生成截断文件", 1001, 413)
     return data, mime, "synthetic-resources-" + snapshot["revision"] + ("-observed" if observation is not None else "") + "." + query.format

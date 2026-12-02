@@ -1,4 +1,4 @@
-import type { DiagnosisFile, DiagnosisRecord, ReportFormat } from '../types/diagnosis';
+import type { DiagnosisFile, DiagnosisRecord, DiagnosisDownloadFormat } from '../types/diagnosis';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
 import { diagnosisReportSections } from './diagnosis-report';
 import { diagnosisFigurePng, diagnosisFigureSvg } from './diagnosis-figure';
@@ -19,13 +19,30 @@ function base64(bytes: Uint8Array) {
   return btoa(value);
 }
 // 导出只消费统一报告快照；依赖按需载入，字体和图片可显式注入进行自检。
-export async function createDiagnosisExport(record: DiagnosisRecord, format: ReportFormat, options: { fontBytes?: Uint8Array; figurePng?: Uint8Array; exportedAt?: string } = {}): Promise<DiagnosisFile> {
+export async function createDiagnosisExport(record: DiagnosisRecord, format: DiagnosisDownloadFormat, options: { fontBytes?: Uint8Array; figurePng?: Uint8Array; exportedAt?: string } = {}): Promise<DiagnosisFile> {
   const name = `${cleanName(record.name)}-${record.id.slice(0,12)}.${format}`;
   const exportedAt = options.exportedAt ?? new Date().toISOString();
   const originLabel = diagnosisOriginLabel(record.dataOrigin);
   // 缺少来源的外部记录显式导出 UNKNOWN，不借导出时的环境补造来源。
   if (format === 'json') return { name, mime: 'application/json;charset=utf-8', bytes: new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, exportedAt, ...record, dataOrigin:diagnosisDataOrigin(record.dataOrigin) }, null, 2)) };
   const sections = diagnosisReportSections(record);
+  if (format === 'html') {
+    const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const rows = (cells: string[], tag: 'th' | 'td') =>
+      '<tr>' + cells.map(cell => '<' + tag + '>' + escape(cell) + '</' + tag + '>').join('') + '</tr>';
+    const body = sections.map(section => '<section><h2>' + escape(section.title) + '</h2>'
+      + section.text.map(line => '<p>' + escape(line) + '</p>').join('')
+      + (section.headers.length ? '<table><thead>' + rows(section.headers, 'th') + '</thead><tbody>'
+        + section.rows.map(row => rows(row, 'td')).join('') + '</tbody></table>' : '') + '</section>').join('');
+    const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>故障诊断报告</title>'
+      + '<style>body{max-width:900px;margin:24px auto;padding:0 16px;font:15px system-ui;line-height:1.5;color:#18304d}'
+      + 'svg{width:100%;height:auto}table{width:100%;border-collapse:collapse}'
+      + 'td,th{border:1px solid #cbd6e2;padding:6px 9px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}'
+      + 'th{background:#edf3f9}section{margin:16px 0}</style>'
+      + '<h1>' + escape(record.name) + '</h1><p>' + escape(originLabel + ' · ' + exportedAt) + '</p>'
+      + diagnosisFigureSvg(record) + body + '</html>';
+    return { name, mime: 'text/html;charset=utf-8', bytes: new TextEncoder().encode(html) };
+  }
   if (format === 'pdf') {
     const pdfMake = (await import('pdfmake/build/pdfmake')).default;
     const bytes = options.fontBytes ?? await reportFont();

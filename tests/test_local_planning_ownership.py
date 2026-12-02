@@ -116,7 +116,9 @@ def env(tmp_path, monkeypatch):
             context="planning", parent_plan_id=None, adjustment=None, status="SUCCESS", progress=1, stage="隔离结果",
             error=None, created_at=now, updated_at=now))
     monkeypatch.setattr(plans, "_job_result", lambda payload, factory: {"input": e.saved["input"],
-        "result": {"constructed": True}, "outcome": {"code": 0}, "source_changed": False})
+        "result": {"constructed": True, "snapshot_id": "SNP-OWNER-TEST",
+                   "configuration": {"deployment": [], "devices": [], "routes": [], "frequencies": []}},
+        "outcome": {"code": 0}, "source_changed": False})
     yield e
     engine.dispose()
 

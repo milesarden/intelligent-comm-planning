@@ -27,7 +27,7 @@ export function interferenceImpactLayers(impact: InterferenceImpact | null, stat
   const affectedLinks = (impact?.links ?? []).flatMap(row => {
     const link = links.find(item => item.id === row.linkId);
     const a = stations.find(node => node.id === link?.a), b = stations.find(node => node.id === link?.b);
-    return a && b ? [new Feature({ geometry: new LineString([a.coordinate, b.coordinate].map(projectCoordinate)), kind: 'interference-link', objectId: row.linkId, level: row.level })] : [];
+    return a && b ? [new Feature({ geometry: new LineString([a.coordinate, b.coordinate].map(projectCoordinate)), kind: 'interference-link', objectId: row.linkId, level: row.level, link, impact: row })] : [];
   });
   const objects = new VectorLayer({ source: new VectorSource({ features: splitLinks ? nodes : [...nodes, ...affectedLinks] }),
     style: feature => {

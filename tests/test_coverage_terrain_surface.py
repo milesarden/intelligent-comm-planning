@@ -710,3 +710,16 @@ def test_persisted_result_validates_in_fresh_process_without_prior_calculation(h
         str(Path(engine.__file__).resolve().parents[1]), str(file)],
         cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=20)
     assert completed.returncode == 0, completed.stderr
+
+
+def test_coverage_profile_does_not_change_planning_profile(monkeypatch):
+    import propagation
+
+    class Terrain:
+        def profile(self, _lon1, _lat1, _lon2, _lat2, n):
+            return n
+
+    monkeypatch.setattr(propagation, "haversine_m", lambda *_args: 12520)
+    points = ((0, 0), (1, 1))
+    assert propagation._profile(Terrain(), *points) == (25, 12520)
+    assert propagation._profile(Terrain(), *points, coverage_profile=True) == (126, 12520)

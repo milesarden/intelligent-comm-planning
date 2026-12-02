@@ -38,20 +38,20 @@
             ><template v-if="networkRole.role"
               >{{ roleCopy(networkRole.role.role)
               }}<small class="role-source"
-                >网络 {{ network?.snapshotId }} · {{ roleCopy(networkRole.source) }}<br />{{
+                >{{ roleCopy(networkRole.source) }}<br />{{
                   roleCopy(networkRole.role.source)
                 }}<br />{{ roleCopy(networkRole.role.description) }}</small
               ></template
             ><template v-else
               >未提供<small class="role-source">{{
-                !auth.can('situation.view') || auth.blocked
+                uiVisibleText(!auth.can('situation.view') || auth.blocked
                   ? '当前角色没有关联网络查看权限'
-                  : networkRole.message
+                  : networkRole.message)
               }}</small
               ><small
                 v-if="networkRole.source"
                 class="role-source"
-                >网络 {{ network?.snapshotId }} · {{ roleCopy(networkRole.source) }}</small
+                >{{ roleCopy(networkRole.source) }}</small
               ></template
             ></dd
           ><dt>运行状态</dt
@@ -65,7 +65,7 @@
               :alert="device.alert ?? undefined"
             /><span v-if="detailContext && device.alert === null"> · 告警未提供</span></dd
           ><dt v-if="statusSnapshotRef">状态快照引用</dt
-          ><dd v-if="statusSnapshotRef">{{ statusSnapshotRef.deviceId === device.id && statusSnapshotRef.resourceRevision === maintenanceBinding?.revision ? statusSnapshotRef.snapshotId : '引用未对齐，未关联' }}</dd
+          ><dd v-if="statusSnapshotRef">{{ statusSnapshotRef.deviceId === device.id && statusSnapshotRef.resourceRevision === maintenanceBinding?.revision ? '已关联同版状态快照' : '引用未对齐，未关联' }}</dd
           ><dt>在架状态</dt
           ><dd>{{
             detailContext && device.availability == null
@@ -108,7 +108,7 @@
         <p
           v-if="knowledgeSummary"
           class="detail-note"
-          >型号知识发布版本：{{ knowledgeSummary.versionId }}</p
+          >型号知识发布版本：{{ uiVisibleText(knowledgeSummary.versionId) }}</p
         ><dl class="kv"
           ><dt>关联天线</dt
           ><dd
@@ -122,7 +122,7 @@
                 v-if="knowledgeStatus !== 'ready'"
                 class="knowledge-state"
                 role="status"
-                >{{ knowledgeNotice }}</p
+                >{{ uiVisibleText(knowledgeNotice) }}</p
               ><p
                 v-else-if="!group.items.length"
                 class="knowledge-state"
@@ -161,7 +161,7 @@
         ><p
           v-if="knowledgeSummary"
           class="detail-note"
-          >型号知识发布版本：{{ knowledgeSummary.versionId }}</p
+          >型号知识发布版本：{{ uiVisibleText(knowledgeSummary.versionId) }}</p
         ><dl class="kv"
           ><dt>型号功能知识</dt
           ><dd aria-label="设备型号功能知识"
@@ -169,7 +169,7 @@
               v-if="knowledgeStatus !== 'ready'"
               class="knowledge-state"
               role="status"
-              >{{ knowledgeNotice }}</p
+              >{{ uiVisibleText(knowledgeNotice) }}</p
             ><p
               v-else-if="!knowledgeSummary?.functions.length"
               class="knowledge-state"
@@ -222,8 +222,8 @@
             @click="$emit('configure', true)"
             >配置记录</button
           ><p class="detail-note">{{
-            configuration.reason ||
-            '配置请求仅系统受理，未下发；台账参数需经资源维护另行保存。'
+            uiVisibleText(configuration.reason ||
+            '配置请求仅系统受理，未下发；台账参数需经资源维护另行保存。')
           }}</p></div
         ><h5 class="parameter-heading">台账保存参数</h5
         ><dl class="kv"
@@ -258,10 +258,10 @@
           v-if="maintenanceBinding"
           class="btn small"
           :disabled="!!traceUnavailableReason"
-          :title="traceUnavailableReason || undefined"
+          :title="uiVisibleText(traceUnavailableReason || undefined)"
           @click="openTrace"
           >变更追溯与历史版本</button
-        ><p v-if="maintenanceBinding && traceUnavailableReason" class="detail-note" role="status">{{ traceUnavailableReason }}</p
+        ><p v-if="maintenanceBinding && traceUnavailableReason" class="detail-note" role="status">{{ uiVisibleText(traceUnavailableReason) }}</p
         ><slot name="actions" /></template></DeviceDetailTabs
     ><DeviceTraceDrawer
       v-if="maintenanceBinding && traceOpen"
@@ -284,6 +284,7 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, inject, watch } from 'vue';
 import { env } from '../config/env';
 import { useDeviceMaintenance } from '../composables/useDeviceMaintenance';

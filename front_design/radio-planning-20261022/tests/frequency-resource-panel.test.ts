@@ -91,7 +91,8 @@ describe('规划频点专用管理面板', () => {
     expect(f.services.queryFrequencyOperations.mock.lastCall?.[0]).toMatchObject({ context: 'ledger', page: 2, search: 'REQ-HISTORY' });
     await click(history, '回读');
     expect(f.services.getFrequencyOperation.mock.lastCall?.[0]).toEqual({ context: 'ledger', requestId: 'REQ-HISTORY' });
-    expect(textOf(f.root)).toContain('原版本 ' + base);
+    expect(textOf(f.root)).toContain('已更新：FQ-0002');
+    expect(textOf(f.root)).not.toContain(base);
     await click(f.root, '关闭历史操作回执'); await click(f.root, '关闭本人频点操作历史');
     expect(all(f.root, n => n.props['data-table'] === true).length).toBe(1);
     expect(f.store.selectedIds).toEqual([selected]); expect(f.services.queryFrequencyResources).toHaveBeenCalledTimes(listCalls);
@@ -112,7 +113,7 @@ describe('规划频点专用管理面板', () => {
     expect(f.services.disableFrequencyResources).not.toHaveBeenCalled();
   });
   it('加载来源及服务器列表，显示只读详情中的未知值', async () => {
-    const f = await fixture(); expect(textOf(f.root)).toContain('项目构造资源'); expect(textOf(f.root)).toContain('总数 1');
+    const f = await fixture(); expect(textOf(f.root)).not.toContain('项目构造资源'); expect(textOf(f.root)).toContain('总数 1');
     expect(f.services.queryFrequencyResources).toHaveBeenCalledOnce();
     await click(f.root, '详情'); expect(textOf(f.root)).toContain('未提供'); expect(textOf(f.root)).toContain('中心频率 / kHz');
     expect(textOf(f.root)).not.toContain('新增配置'); expect(textOf(f.root)).not.toContain('执行 Mock 检查');

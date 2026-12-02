@@ -48,7 +48,9 @@ def quality_plan(monkeypatch):
     now = datetime.now(timezone.utc)
     frozen_input = {"demands": [{"id": "D1", "sourceId": "N1", "targetId": "N2",
         "requiredRateKbps": 64, "mandatory": True}]}
-    result = {"snapshot_id": "SNP-PL-RISK", "metrics": {"connectivityPercent": 50,
+    result = {"snapshot_id": "SNP-PL-RISK",
+        "configuration": {"deployment": [], "devices": [], "routes": [], "frequencies": []},
+        "metrics": {"connectivityPercent": 50,
         "survivabilityPercent": 40, "totalRadiatedPowerW": 100},
         "checks": [{"id": key, "label": label, "passed": False, "detail": label + "未达标"}
             for key, label in (("connectivity", "连通率"), ("survivability", "抗毁率"),
@@ -113,6 +115,7 @@ def test_explicit_quality_confirmation_preserves_results_and_replays(quality_pla
     assert confirmed["quality_risk_confirmation"]["accepted"] is True
     assert confirmed["quality_risk_confirmation"]["request_id"] == request.request_id
     assert confirmed["quality_risk_confirmation"]["outcome_code"] == outcome_code
+    assert confirmed["confirmed_configuration"]["configuration"] == original[0]["configuration"]
     assert plans.confirm_planning_plan("P-RISK", request, quality_plan) == confirmed
     assert plans.get_planning_plan("P-RISK", "T-RISK", quality_plan) == confirmed
     assert plans.list_planning_plans("T-RISK", 1, 10, factory=quality_plan)["items"] == [confirmed]
@@ -181,7 +184,25 @@ def test_legacy_confirmation_digest_and_receipt_remain_compatible(quality_plan):
         session.add(PlanningCurrentPlan(task_id="T-RISK", plan_id="P-RISK", updated_at=row.confirmed_at))
         session.add(PlanningPlanConfirmation(request_id=request.request_id, request_digest=legacy_digest,
             plan_id="P-RISK", task_id="T-RISK", revision_id="R-RISK", created_at=row.confirmed_at))
-    assert plans.confirm_planning_plan("P-RISK", request, quality_plan)["current"] is True
+    replay = plans.confirm_planning_plan("P-RISK", request, quality_plan)
+    assert replay["current"] is True
+    assert "confirmed_configuration" not in replay
+    assert "confirmed_configuration" not in plans.get_planning_plan("P-RISK", "T-RISK", quality_plan)
+
+
+def test_incomplete_frozen_configuration_cannot_be_confirmed(quality_plan):
+    with quality_plan.begin() as session:
+        row = session.get(PlanningPlan, "P-RISK")
+        row.result_snapshot = {key: value for key, value in row.result_snapshot.items() if key != "configuration"}
+    request = risk_request(accept_quality_risk=True)
+    with pytest.raises(plans.PlanningPlanError) as error:
+        plans.confirm_planning_plan("P-RISK", request, quality_plan)
+    assert error.value.code == 1203
+    with quality_plan() as session:
+        row = session.get(PlanningPlan, "P-RISK")
+        assert row.state == "REFERENCE" and row.confirmed_configuration is None
+        assert session.get(PlanningCurrentPlan, "T-RISK") is None
+        assert session.get(PlanningPlanConfirmation, request.request_id) is None
 
 
 def test_risk_confirmed_plan_remains_available_to_formal_diagnosis(quality_plan, monkeypatch):
@@ -205,7 +226,8 @@ def test_risk_audit_failure_rolls_back_pointer_and_confirmation(quality_plan, mo
         plans.confirm_planning_plan("P-RISK", risk_request(accept_quality_risk=True), quality_plan)
     assert error.value.code == 5002
     with quality_plan() as session:
-        assert session.get(PlanningPlan, "P-RISK").state == "REFERENCE"
+        row = session.get(PlanningPlan, "P-RISK")
+        assert row.state == "REFERENCE" and row.confirmed_configuration is None
         assert session.get(PlanningCurrentPlan, "T-RISK") is None
         assert session.get(PlanningPlanConfirmation, "confirm-risk") is None
 

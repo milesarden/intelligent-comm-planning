@@ -315,7 +315,7 @@ def preview_import(file: ObservationImportFile, *, factory):
 def _assert_file_size(value):
     raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
     if len(raw) > MAX_PUBLIC_FILE_BYTES:
-        raise ObservationError("观测JSON超过2MiB保护限制，未截断或保存", 1001, 413)
+        raise ObservationError("观测JSON超过2 MB保护限制，未截断或保存", 1001, 413)
     return raw
 
 

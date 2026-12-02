@@ -97,7 +97,7 @@ export async function resourceTemplate(format:ResourceFormat,kind:ResourceKind='
   return makeFile(format,(format==='csv'?[kind]:resourceKinds).map(k=>({kind:k,rows:[rowValues(k,rows[k])]})),'资源模板-'+(format==='csv'?kind:'全部'));
 }
 export async function parseResourceImport(request:ResourceImportRequest,current:ResourcesData,source:ResourcesData):Promise<ResourceImportPreview>{
-  if(!request.file||!(request.file.bytes instanceof Uint8Array)||request.file.bytes.length>RESOURCE_MAX_FILE_BYTES)throw new ApiError('单文件最多 5 MiB','IMPORT_LIMIT');
+  if(!request.file||!(request.file.bytes instanceof Uint8Array)||request.file.bytes.length>RESOURCE_MAX_FILE_BYTES)throw new ApiError('单文件最多 5 MB','IMPORT_LIMIT');
   if(!allResourceKinds.includes(request.kind)||!['gis','ledger'].includes(request.context))throw new ApiError('导入类型或上下文无效','IMPORT_FORMAT');
   if(request.kind==='topology_links'&&request.context!=='gis')throw new ApiError('候选链路仅支持 GIS 专用导入','IMPORT_FORMAT');
   if(request.context==='ledger'&&request.draftChanges)throw new ApiError('台账导入不能携带 GIS 草稿','VALIDATION_ERROR');

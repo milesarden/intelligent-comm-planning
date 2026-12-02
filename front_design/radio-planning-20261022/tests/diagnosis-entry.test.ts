@@ -306,6 +306,8 @@ describe('实际诊断页面的类型与根因展示',()=>{
   it('导入重新预检时旧预览不可提交，失败后可重选同一文件，取消选择保留原预览',async()=>{
     const s=await mountPage();await click(s.root,'导入场景');await settle();
     const drawer=()=>find(s.root,n=>n.tag==='drawer-probe'&&n.props.title==='导入故障场景')!;
+    const option=find(drawer(),n=>n.tag==='button'&&textOf(n).includes(s.diagnosis.sources.plans[0].name))!;
+    await click(drawer(),textOf(option).trim());await settle();
     const upload=find(drawer(),n=>n.tag==='input'&&n.props.type==='file')!,choose=upload.props.onChange as (event:unknown)=>Promise<void>;
     const template=await s.service.getDiagnosisTemplate('csv',s.diagnosis.sources.plans[0].id);
     const file=(name:string)=>new File([new Uint8Array(template.bytes).buffer],name,{type:template.mime});
@@ -376,10 +378,14 @@ describe('实际诊断页面的类型与根因展示',()=>{
     expect(JSON.stringify(s.diagnosis.record)).toBe(before);expect(s.storage.writes).toBe(s.writes);
   });
   it('实际导入抽屉按当前选中网络请求模板，失败仅反馈到导入操作',async()=>{
-    const s=await mountPage();await click(s.root,'导入场景');
-    s.diagnosis.sources.plans.push({...s.diagnosis.sources.plans[0],id:'second-network'});
-    await settle();const drawer=find(s.root,n=>n.tag==='drawer-probe'&&n.props.title==='导入故障场景')!,select=find(drawer,n=>n.tag==='select')!;
-    (select.props['onUpdate:modelValue'] as (id:string)=>void)('second-network');await settle();
+    const s=await mountPage();
+    const plans=s.diagnosis.sources.plans.map(plan=>('canCreate' in plan ? plan : {...plan,canCreate:true,unavailableReason:null}));
+    const second={...plans[0],id:'second-network',name:'用于模板的测试方案',canCreate:true,unavailableReason:null};
+    vi.mocked(previewService.loadDiagnosisSourceOptions).mockResolvedValue({plans:[...plans,second],error:null});
+    await click(s.root,'导入场景');
+    await settle();const drawer=find(s.root,n=>n.tag==='drawer-probe'&&n.props.title==='导入故障场景')!;
+    const option=find(drawer,n=>n.tag==='button'&&textOf(n).includes('用于模板的测试方案'))!;
+    await click(drawer,textOf(option).trim());await settle();
     const template=vi.spyOn(previewService,'getDiagnosisTemplate').mockRejectedValue(new Error('模板读取失败'));
     await click(drawer,'CSV 模板');expect(template).toHaveBeenCalledWith('csv','second-network');expect(s.diagnosis.importError).toBe('模板读取失败');expect(s.diagnosis.error).toBe('');expect(s.diagnosis.exportError).toBe('');
   });

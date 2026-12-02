@@ -1,6 +1,7 @@
+import { readElevationPyramid, type ElevationPyramid } from './elevation-pyramid';
 import type { Bounds, ResourceTerrain } from '../types/resource-read';
 
-export interface TerrainBasemap { url: string; extent: Bounds; source: string; dispose(): void }
+export interface TerrainBasemap { url: string; extent: Bounds; source: string; pyramid?: ElevationPyramid; loadFallback?(signal: AbortSignal): Promise<TerrainBasemap>; dispose(): void }
 
 const sha256 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const bounds = (value: unknown): value is Bounds => Array.isArray(value) && value.length === 4
@@ -30,18 +31,27 @@ export async function loadTerrainBasemap(
   if (row.source_sha256 !== expected.sourceSha256
     || !row.extent.every((part, index) => Math.abs(part - expected.bounds[index]) <= 1e-8))
     throw new Error('地形底图与后端当前 DEM 版本不一致，请重新生成地形资源。');
-  const image = await fetcher(`${prefix}maps/sr4-terrain.png?v=${row.image_sha256}`, { cache: 'no-store', signal });
-  if (!image.ok) throw new Error('地形图片加载失败。');
-  const bytes = await image.arrayBuffer();
-  checkAbort();
-  // 校验实际图片字节，不能仅以查询串或元数据声明代替完整性检查。
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  checkAbort();
-  const actual = Array.from(new Uint8Array(digest), part => part.toString(16).padStart(2, '0')).join('');
-  if (actual !== row.image_sha256) throw new Error('地形图片校验失败，请重新部署地形资源。');
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-  let disposed = false;
-  return { url, extent: row.extent, source: row.source, dispose() {
-    if (!disposed) { disposed = true; URL.revokeObjectURL(url); }
-  } };
+  const extent = row.extent, source = row.source;
+  const loadImage = async (requestSignal?: AbortSignal): Promise<TerrainBasemap> => {
+    const image = await fetcher(`${prefix}maps/sr4-terrain.png?v=${row.image_sha256}`, { cache: 'no-store', signal: requestSignal });
+    if (!image.ok) throw new Error('地形图片加载失败。');
+    const bytes = await image.arrayBuffer();
+    if (requestSignal?.aborted) throw new DOMException('地形加载已取消', 'AbortError');
+    // 校验实际图片字节，不能仅以查询串或元数据声明代替完整性检查。
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    if (requestSignal?.aborted) throw new DOMException('地形加载已取消', 'AbortError');
+    const actual = Array.from(new Uint8Array(digest), part => part.toString(16).padStart(2, '0')).join('');
+    if (actual !== row.image_sha256) throw new Error('地形图片校验失败，请重新部署地形资源。');
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    let disposed = false;
+    return { url, extent, source, dispose() {
+      if (!disposed) { disposed = true; URL.revokeObjectURL(url); }
+    } };
+  };
+  if (row.pyramid !== undefined) {
+    const url = `${prefix}maps/elevation/v1-${row.source_sha256.slice(0, 16)}`;
+    const pyramid = readElevationPyramid(row.pyramid, extent, url);
+    return { url, extent, source, pyramid, loadFallback: loadImage, dispose() {} };
+  }
+  return loadImage(signal);
 }

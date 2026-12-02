@@ -25,7 +25,7 @@
         v-model="search"
         maxlength="120"
         aria-label="搜索规划历史"
-        placeholder="名称、方案、任务或作业编号"
+        placeholder="输入任务或方案名称"
         :disabled="disabled"
       />
       <select v-if="tab === 'saved'" v-model="planState" aria-label="方案状态" :disabled="loading || disabled">
@@ -44,7 +44,7 @@
       v-if="error || openError"
       class="notice warn"
       role="alert"
-      >{{ error || openError }}</p
+      >{{ uiVisibleText(error || openError) }}</p
     >
     <p
       v-if="loading"
@@ -56,17 +56,12 @@
       compact
       v-if="tab === 'jobs'"
       :rows="jobs?.items ?? []"
-      :columns="jobSummaryColumns"
-      :detail-columns="jobColumns"
+      :columns="jobColumns"
       :paginator="false"
       :page-size="10"
     >
-      <template #name="{ row }"
-        ><strong>{{ row.name }}</strong
-        ><small class="cell-secondary">{{ row.taskId }}</small></template
-      >
+      <template #name="{ row }"><strong>{{ row.name }}</strong></template>
       <template #state="{ row }">{{ states[row.state as keyof typeof states] }}</template>
-      <template #detail-state="{ row }">{{ states[row.state as keyof typeof states] }}</template>
       <template #actions="{ row }"
         ><button
           class="text-link"
@@ -84,7 +79,7 @@
         :paginator="false"
         :page-size="10"
       >
-        <template #name="{ row }"><strong>{{ row.name }}</strong><small class="cell-secondary">{{ row.taskId }} · {{ row.id }}</small></template>
+        <template #name="{ row }"><strong>{{ row.name }}</strong></template>
         <template #state="{ row }">{{ planStates[row.state as keyof typeof planStates] }}{{ row.current ? ' · 当前方案' : '' }}</template>
         <template #sourceChanged="{ row }">{{ row.sourceChanged ? '来源已变化' : '来源未变化' }}</template>
         <template #actions="{ row }"
@@ -114,6 +109,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 目录只展示已保存摘要，打开后仍由完整方案页读取冻结结果。
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { previewService } from '../services';
@@ -246,33 +242,19 @@ const states = {
 };
 const jobColumns = [
   { field: 'name', header: '任务名称' },
-  { field: 'taskId', header: '任务编号' },
-  { field: 'id', header: '作业编号' },
   { field: 'startedAt', header: '提交时间' },
   { field: 'state', header: '状态' },
 ];
 const planColumns = [
   { field: 'name', header: '方案' },
-  { field: 'taskId', header: '任务' },
   { field: 'version', header: '版本' },
   { field: 'state', header: '状态' },
   { field: 'sourceChanged', header: '来源' },
   { field: 'savedAt', header: '保存时间' },
 ];
 const planStates = { SAVED: '待确认', REFERENCE: '未达标参考', CONFIRMED: '已确认' };
-// 长身份与快照辅助字段移入详情，目录和快照只突出常用信息。
-const jobSummaryColumns = jobColumns.filter((column) =>
-  ['name', 'startedAt', 'state'].includes(column.field),
-);
 </script>
 <style scoped>
-.cell-secondary {
-  display: block;
-  color: var(--muted);
-  font-size: var(--font-secondary);
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-}
 .toolbar {
   display: flex;
   gap: 8px;

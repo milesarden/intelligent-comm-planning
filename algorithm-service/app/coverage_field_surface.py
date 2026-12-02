@@ -63,7 +63,7 @@ def vuhf_surface(terrain, item, options, check, limit):
                 continue
             evaluated += 1
             loss, los, clearance, _ = vuhf_path_loss(terrain, (item["lon"], item["lat"]),
-                (lon, lat), frequency, radio["height"], options["rx_height_m"])
+                (lon, lat), frequency, radio["height"], options["rx_height_m"], coverage_profile=True)
             signal = signal_values(radio, loss, frequency, "数据", options["margin_min_db"])
             values = dict(gx=gx, gy=gy, los=los, clearance_m=clearance, **signal)
             cells.append(values)

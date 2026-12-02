@@ -19,6 +19,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import Map from 'ol/Map';
+import { guardMapDrag } from '../maps/map-drag-release';
 import View from 'ol/View';
 import { ScaleLine, defaults } from 'ol/control';
 import ImageLayer from 'ol/layer/Image';
@@ -31,6 +32,7 @@ const target = ref<HTMLElement>();
 const failed = ref(false);
 const extent = transformExtent(terrain.extent, terrain.projection, 'EPSG:3857');
 let map: Map | undefined;
+let releaseDragGuard: (() => void) | undefined;
 let observer: ResizeObserver | undefined;
 let source: ImageStatic | undefined;
 
@@ -49,6 +51,7 @@ onMounted(() => {
     view: new View({ maxZoom: 13, showFullExtent: true, extent }),
     controls: defaults({ attribution: false }).extend([new ScaleLine()]),
   });
+  releaseDragGuard = guardMapDrag(map.getViewport(), () => map?.getView().cancelAnimations());
   fitExtent();
   observer = new ResizeObserver(() => map?.updateSize());
   observer.observe(target.value);
@@ -56,6 +59,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   observer?.disconnect();
+  releaseDragGuard?.();
   map?.dispose();
   source?.dispose();
 });

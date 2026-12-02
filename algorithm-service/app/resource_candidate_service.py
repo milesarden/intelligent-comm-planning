@@ -357,7 +357,7 @@ def parse_candidate_import(snapshot, filename, data) -> dict:
     try:
         CandidateSource.model_validate({"kind": "IMPORT", "file": filename, "row": 2})
         if not isinstance(data, bytes) or not data or len(data) > MAX_FILE_BYTES:
-            raise _Invalid("文件不能为空且不得超过 5 MiB")
+            raise _Invalid("文件不能为空且不得超过 5 MB")
         if filename.lower().endswith(".csv"):
             records = _csv_records(data)
         elif filename.lower().endswith(".xlsx"):
@@ -477,7 +477,7 @@ def make_candidate_template(snapshot, format) -> tuple[bytes, str, str]:
                 ("空值与单位", "未知频率、带宽及评估留空；单位 kHz、m、dB、dBm；布尔 true、false 或空值"),
                 ("导入来源", "服务记录本文件及行号；有任一评估值才冻结为 REFERENCE，不执行传播或质量计算"),
                 ("增量保存", "按 ID 新增或更新，未出现记录保留；相同文件相同内容重复导入不变"),
-                ("文件限制", "最多 5 MiB、5000 行；不接受公式、宏、隐藏数据、日期对象、外链或额外业务表"),
+                ("文件限制", "最多 5 MB、5000 行；不接受公式、宏、隐藏数据、日期对象、外链或额外业务表"),
                 ("CSV 转义", "公式前缀文本及 ~rp~ 前缀使用 ~rp~ 加 JSON 字符串"),
             ):
                 notes.append(row)

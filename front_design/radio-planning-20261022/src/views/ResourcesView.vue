@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page resource-page" :class="{ 'fixed-directory': spectrumPage || tab === '设备台账' }">
     <div class="page-heading">
       <div class="page-title">
         <!-- 未保存状态迁到标题旁，端口维护和导入也沿用同一状态。 -->
@@ -72,12 +72,12 @@
       v-if="editor.message && tab === '设备台账'"
       class="notice"
       role="status"
-      >{{ editor.message }}</p
+      >{{ uiVisibleText(editor.message) }}</p
     ><p
       v-if="editor.error && tab === '设备台账'"
       class="notice"
       role="alert"
-      >{{ editor.error }}</p
+      >{{ uiVisibleText(editor.error) }}</p
     >
     <ResourceReadStatus v-if="tab === '设备台账'" />
     <!-- 频谱三项功能迁入独立页面；设备统计仅属于资源台账。 -->
@@ -137,6 +137,7 @@
             :enabled="statusEnabled"
             :allow-import="auth.can('resources.device.status.import')"
             :resource-revision="workspace.read.workspace?.revision"
+            :template-device="selected ?? filtered[0]"
             :total="workspace.counts.value.devices"
             :query-busy="selectionDisabled"
             :selected-ids="selectedIds"
@@ -199,6 +200,8 @@
             >
           </div>
           <AppTable
+            fill-height
+            compact
             :inert="selectionDisabled || undefined"
             :rows="filtered"
             :columns="columns"
@@ -323,10 +326,10 @@
       @committed="observationImported"
     />
     <p v-if="spectrumPage && spectrumContextError" class="notice error" role="alert">
-      当前资源版本读取失败：{{ spectrumContextError }}
+      当前资源版本读取失败：{{ uiVisibleText(spectrumContextError) }}
       <button class="text-link" :disabled="spectrumContextBusy || auth.blocked" @click="refreshSpectrumContext">重新读取资源版本</button>
     </p>
-    <p v-if="hostMessage" class="notice" role="status">{{ hostMessage }}</p>
+    <p v-if="hostMessage" class="notice" role="status">{{ uiVisibleText(hostMessage) }}</p>
     <template v-if="!spectrumPage">
     <!-- 台账上下文生效后才展示详情，避免 GIS 遗留选中项瞬时打开空遮罩。 -->
     <AppDrawer
@@ -434,7 +437,7 @@
       :editable="editor.canEdit"
       :busy="editor.busy"
       :error="editor.error"
-      :message="editor.message"
+      :message="uiVisibleText(editor.message)"
       :issues="editor.issues"
       @ports="editor.form && (editor.form.fields.ports = JSON.stringify($event))"
       @close="editor.closeForm"
@@ -457,12 +460,12 @@
       @update:visible="!$event && closeConfigurationHistory()"
     >
       <p v-if="configurationHistoryBusy" role="status">正在读取配置受理历史…</p>
-      <p v-if="configurationHistoryError" role="alert">{{ configurationHistoryError }}</p>
+      <p v-if="configurationHistoryError" role="alert">{{ uiVisibleText(configurationHistoryError) }}</p>
       <button class="btn" :disabled="configurationHistoryBusy" @click="queryConfigurationHistory(1)">刷新历史</button>
       <ul class="configuration-history">
         <li v-for="item in configurationHistory?.items ?? []" :key="item.request_id">
-          <button class="text-link" :disabled="configurationHistoryBusy" @click="selectConfigurationHistory(item.request_id)">{{ item.request_id }}</button>
-          <small>{{ item.device_id }} · {{ item.base_revision }} · {{ item.accepted_at }} · 系统受理，未下发</small>
+          <button class="text-link" :disabled="configurationHistoryBusy" @click="selectConfigurationHistory(item.request_id)">查看配置记录</button>
+          <small>{{ item.device_id }} · {{ item.accepted_at }} · 系统受理，未下发</small>
         </li>
       </ul>
       <p v-if="configurationHistory && !configurationHistory.total">暂无配置受理记录</p>
@@ -472,12 +475,10 @@
         <button class="btn" :disabled="configurationHistoryBusy || configurationHistory.page * configurationHistory.page_size >= configurationHistory.total" title="下一页" aria-label="下一页配置历史" @click="queryConfigurationHistory(configurationHistory.page + 1)"><i class="pi pi-chevron-right" /></button>
       </div>
       <dl v-if="configurationHistoryDetail" class="configuration-history-detail">
-        <dt>原请求号</dt><dd>{{ configurationHistoryDetail.request_id }}</dd>
         <dt>设备 / 型号</dt><dd>{{ configurationHistoryDetail.device_id }} / {{ configurationHistoryDetail.model_id }}</dd>
-        <dt>历史资源版本</dt><dd>{{ configurationHistoryDetail.base_revision }}</dd>
         <dt>申请功率 / dBm</dt><dd>{{ configurationHistoryDetail.requested_values.tx_power_dbm }}</dd>
         <dt>申请频点 / kHz</dt><dd>{{ configurationHistoryDetail.requested_values.work_freq_khz }}</dd>
-        <dt>受理说明</dt><dd>{{ configurationHistoryDetail.message }}</dd>
+        <dt>受理说明</dt><dd>{{ uiVisibleText(configurationHistoryDetail.message) }}</dd>
       </dl>
     </AppDrawer>
     <DecisionDialog
@@ -488,6 +489,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, inject, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router';
 import { spectrumTabLabel, resourceEmbeddedTitle } from '../config/module-tabs';
@@ -1326,4 +1328,20 @@ const columns = [
 .configuration-history li { margin: 12px 0; overflow-wrap: anywhere; }
 .configuration-history small { display: block; margin-top: 4px; }
 .configuration-history-detail dd { margin: 4px 0 12px; overflow-wrap: anywhere; }
+
+.resource-page.fixed-directory { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.fixed-directory > :not(.split, .frequency-panel, .source-panel, .spectrum-monitor) { flex: 0 0 auto; }
+.fixed-directory .split { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+@media (max-width: 800px) {
+  .fixed-directory .split { grid-template-rows: minmax(0, min(150px, 28%)) minmax(0, 1fr); }
+}
+.fixed-directory .split > :first-child { min-height: 0; overflow: auto; }
+.ledger-panel { min-height: 0; display: flex; flex-direction: column; }
+.ledger-panel > :not(.p-datatable) { flex-shrink: 0; }
+.ledger-panel .resource-status-bar, .ledger-panel .panel-body.toolbar { padding: 5px 10px; gap: 6px 10px; }
+.ledger-panel :deep(.ledger-filters) { padding: 5px 10px; margin-block: 0; }
+.ledger-panel :deep(.p-datatable) { flex: 1 1 0; min-height: 0; }
+.ledger-panel :deep(.p-datatable-table-container) { overflow: auto; }
+.ledger-panel :deep(.p-datatable-tbody > tr > td) { padding: 5px 8px; }
+
 </style>

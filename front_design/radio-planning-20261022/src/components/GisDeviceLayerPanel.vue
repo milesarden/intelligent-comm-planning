@@ -33,18 +33,11 @@
           >透明度 {{ Math.round(settings[type].opacity * 100) }}%</span
         >
       </div>
-      <input
-        type="range"
-        min="0"
-        max="1"
-        step="0.1"
-        :value="settings[type].opacity"
+      <AppRangeSlider
+        :label="`${type}设备透明度`"
+        :model-value="settings[type].opacity"
         :disabled="!available"
-        :aria-label="`${type}设备透明度`"
-        @input="
-          available &&
-          emit('configure', type, { opacity: Number(($event.target as HTMLInputElement).value) })
-        "
+        @update:model-value="available && emit('configure', type, { opacity: $event })"
       />
     </div>
     <details class="device-filters">
@@ -155,12 +148,12 @@
         v-if="frequencyError"
         class="frequency-error"
         role="alert"
-        >{{ frequencyError }}</p
+        >{{ uiVisibleText(frequencyError) }}</p
       >
       <p
         v-if="frequencyNotice"
         role="status"
-        >{{ frequencyNotice }}</p
+        >{{ uiVisibleText(frequencyNotice) }}</p
       >
     </details>
     <p
@@ -182,6 +175,8 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppRangeSlider from "./AppRangeSlider.vue";
 import { computed } from 'vue';
 import { deviceFrequencySummary } from '../services/device-frequency-filter';
 import type {
@@ -256,16 +251,11 @@ function updateFrequency(patch: Partial<DeviceFrequencyInput>) {
   align-items: center;
   gap: 6px;
 }
-.device-layer-panel input[type='range'],
 .device-layer-panel select {
   width: 100%;
   min-width: 0;
 }
-.device-layer-panel input[type='range'] {
-  height: 18px;
-  margin: 0;
-  padding: 0;
-}
+
 .device-layer-panel select,
 .device-frequency-form input {
   min-height: 28px;

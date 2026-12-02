@@ -41,6 +41,15 @@ export function sortPlanningComparisonRows<T extends PlanningComparisonValues>(
   }).map(item => item.row);
 }
 
+const metricNumber = new Intl.NumberFormat('zh-CN', {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+
+export function formatPlanningMetric(value: number | null | undefined, empty = '未提供'): string {
+  return typeof value === 'number' && Number.isFinite(value) ? metricNumber.format(value) : empty;
+}
+
 export interface PlanningMetricCard {
   id: string;
   label: string;

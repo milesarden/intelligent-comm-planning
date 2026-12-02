@@ -18,7 +18,7 @@
         v-if="editor.pickNotice"
         class="readonly-note"
         role="status"
-        >{{ editor.pickNotice }}</p
+        >{{ uiVisibleText(editor.pickNotice) }}</p
       ><form
         ref="fieldRoot"
         :id="gisFooter ? formId : undefined"
@@ -87,7 +87,7 @@
       v-if="editor.error"
       class="error"
       role="alert"
-      >{{ editor.error }}</p
+      >{{ uiVisibleText(editor.error) }}</p
     ><ul v-if="editing"
       ><li
         v-for="issue in editor.issues"
@@ -98,12 +98,12 @@
           :disabled="!editor.canEdit || editor.busy || issue.objectId !== editor.form?.id"
           @click="locateField(issue.field)"
           >{{ issue.field }} · 定位字段</button
-        >：{{ issue.message }}</li
+        >：{{ uiVisibleText(issue.message) }}</li
       ></ul
     ><p
       v-if="editing && editor.message"
       role="status"
-      >{{ editor.message }}</p
+      >{{ uiVisibleText(editor.message) }}</p
     ><p
       v-if="editing && gis.saveState === 'succeeded'"
       role="status"
@@ -151,7 +151,7 @@
   >
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, useId } from 'vue';
 import { useGisIssueFocus } from '../composables/useGisIssueFocus';
 import AppDrawer from './AppDrawer.vue';

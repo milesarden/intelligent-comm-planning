@@ -45,7 +45,7 @@
         <details class="support-details"
           ><summary>方案来源</summary
           ><p v-if="planning.selectedPlan.solutionId"
-            >{{ planning.selectedPlan.solutionLabel }} · {{ planning.selectedPlan.solutionId }} ·
+            >{{ planning.selectedPlan.solutionLabel }} ·
             新增部署单元 {{ planning.selectedPlan.radioCount ?? '未提供' }}</p
           >
           <button
@@ -61,15 +61,13 @@
             >返回本次备选方案</button
           >
           <p v-if="planning.selectedPlan.adjustment"
-            >设备参数与路由调整 · 父版本 {{ planning.selectedPlan.adjustment.sourcePlanId }} ·
-            父快照 {{ planning.selectedPlan.adjustment.sourceSnapshotId }}</p
+            >来源：基于原方案调整设备参数与路由</p
           >
           <p v-else-if="planning.selectedPlan.parentPlanId"
-            >父版本 {{ planning.selectedPlan.parentPlanId }}</p
+            >来源：从原方案派生</p
           >
           <p v-if="planning.selectedPlan.interferenceOrigin"
-            >干扰措施采纳 · 分析 {{ planning.selectedPlan.interferenceOrigin.analysisId }} · 措施
-            {{ planning.selectedPlan.interferenceOrigin.measureId }}</p
+            >来源：采纳干扰处置措施</p
           > </details
         ><div class="toolbar"
           ><button
@@ -106,7 +104,7 @@
           class="muted"
           >转正时间：{{ planning.selectedPlan.confirmedAt }}</p
         ><p v-if="planning.selectedPlan.qualityRiskConfirmation" class="warn" role="status"
-          >此版本经用户明确确认质量风险后转正，未达标指标保留。确认请求：{{ planning.selectedPlan.qualityRiskConfirmation.requestId }}</p
+          >此版本经用户明确确认质量风险后转正，未达标指标保留。</p
         ><p
           v-if="
             planning.selectedPlan.state === 'CONFIRMED' &&
@@ -148,7 +146,7 @@
       ><p
         v-if="planning.notice && !adjusting"
         class="notice"
-        >{{ planning.notice }}</p
+        >{{ uiVisibleText(planning.notice) }}</p
       >
       <details class="version-library"
         ><summary>历史版本与对比 · {{ planning.plans?.total ?? 0 }} 个版本</summary
@@ -275,6 +273,7 @@
   ></section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 参数路径调整与复制任务条件各有独立入口，版本保存及确认规则保持。
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppTable from './AppTable.vue';
@@ -431,7 +430,6 @@ const columns = [
 ];
 const compareColumns = [
   { field: 'name', header: '方案' },
-  { field: 'solutionId', header: '完整结果 ID' },
   { field: 'origin', header: '结果来源' },
   { field: 'radioCount', header: '新增部署单元数' },
   { field: 'connectivityPercent', header: '连通率 / %' },

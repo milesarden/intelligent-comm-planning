@@ -13,7 +13,7 @@
         ></div
       >
     </div>
-    <div v-if="store.pendingMutation" class="notice" role="status">操作结果待核实：{{ store.pendingMutation.requestId }}<button class="btn" :disabled="store.busy" @click="store.reconcilePending">核实回执</button></div>
+    <div v-if="store.pendingMutation" class="notice" role="status">操作结果待核实。<button class="btn" :disabled="store.busy" @click="store.reconcilePending">核实回执</button></div>
     <div class="split">
       <aside class="panel"
         ><div class="panel-head"><h3>管理中心</h3></div
@@ -118,12 +118,12 @@
         <div
           v-if="store.notice"
           class="panel-body notice"
-          >{{ store.notice }}</div
+          >{{ uiVisibleText(store.notice) }}</div
         ><div
           v-if="store.error"
           class="panel-body"
           role="alert"
-          >{{ store.error }}</div
+          >{{ uiVisibleText(store.error) }}</div
         >
         <RequestState
           v-if="!allowed"
@@ -137,7 +137,7 @@
         <RequestState
           v-else-if="store.loadError"
           state="error"
-          :message="store.loadError"
+          :message="uiVisibleText(store.loadError)"
           @retry="store.load"
         />
         <template v-else>
@@ -288,21 +288,18 @@
       ><dl
         v-if="selectedLog"
         class="kv"
-        ><dt>事件 ID</dt><dd>{{ selectedLog.id }}</dd
         ><dt>操作时间</dt><dd>{{ formatLogTime(selectedLog.time) }}</dd
         ><dt>操作身份</dt
         ><dd
-          >{{ selectedLog.actor?.name ?? '未认证的登录尝试' }} ·
-          {{ selectedLog.actor?.id ?? selectedLog.attemptedUsername }}</dd
+          >{{ selectedLog.actor?.name ?? selectedLog.attemptedUsername ?? '未认证的登录尝试' }}</dd
         ><dt>当时角色</dt
-        ><dd>{{ selectedLog.actor?.roleName ?? '无' }} · {{ selectedLog.actor?.roleId }}</dd
+        ><dd>{{ selectedLog.actor?.roleName ?? '无' }}</dd
         ><dt>模块 / 操作</dt><dd>{{ selectedLog.module }} / {{ selectedLog.action }}</dd
-        ><dt>业务对象</dt><dd>{{ selectedLog.objectId || '未提供' }}</dd
-        ><dt>请求 ID</dt><dd>{{ selectedLog.requestId || '未提供' }}</dd
-        ><dt>结果 / 错误码</dt
-        ><dd>{{ outcomeLabel(selectedLog.outcome) }} / {{ selectedLog.errorCode || '无' }}</dd
-        ><dt>摘要</dt><dd>{{ selectedLog.summary }}</dd
-        ><template v-if="selectedLog.changes"><dt>变更快照</dt><dd><pre class="history-changes">{{ JSON.stringify(selectedLog.changes, null, 2) }}</pre></dd></template></dl
+        ><dt>业务对象</dt><dd>{{ uiVisibleText(selectedLog.objectId || '未提供') }}</dd
+        ><dt>结果</dt
+        ><dd>{{ outcomeLabel(selectedLog.outcome) }}</dd
+        ><dt>摘要</dt><dd>{{ uiVisibleText(selectedLog.summary) }}</dd
+        ><template v-if="selectedLog.changes"><dt>变更快照</dt><dd><pre class="history-changes">{{ uiStructured(selectedLog.changes) }}</pre></dd></template></dl
       ><template #footer
         ><p>身份为操作当时快照，后续改名或换角色不改写此记录。</p></template
       ></AppDrawer
@@ -315,6 +312,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText, uiStructured } from '../services/ui-copy';
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, onBeforeRouteUpdate } from 'vue-router';
 import { isModuleTab } from '../config/module-tabs';

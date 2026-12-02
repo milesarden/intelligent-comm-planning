@@ -12,13 +12,24 @@ export function resourceReadLayer(frame: ResourceMapFrame | null, selectedId = '
   const features: Feature<Point>[] = [];
   for (const point of frame?.points ?? []) features.push(new Feature({ geometry: new Point(projectCoordinate(point.coordinate)), kind: 'resource-read-point', object: point }));
   for (const cluster of frame?.clusters ?? []) features.push(new Feature({ geometry: new Point(projectCoordinate(cluster.coordinate)), kind: 'resource-read-cluster', cluster }));
-  return new VectorLayer({ source: new VectorSource({ features }), style: feature => {
+  return new VectorLayer({ source: new VectorSource({ features }), declutter: 'resource-captions', style: feature => {
     const cluster = feature.get('cluster'), point = feature.get('object');
     const selected = point?.id === selectedId && point?.kind === selectedKind;
     const unknown = point?.kind === 'node' && point.alert === null;
     const color = cluster ? '#4f99c4' : point.kind === 'interference' ? point.active ? '#e4a859' : '#8192a8' : point.status === 'FAULT' ? '#f27887' : point.status === 'OFFLINE' ? '#8192a8' : point.alert ? '#f0bd67' : '#45c9af';
-    return new Style({ image: cluster?new Circle({ radius:15, fill:new Fill({color:'#173c58'}),stroke:new Stroke({color,width:1.5}) }):gisSymbol(point.kind==='interference'?'interference-source':gisNodeSymbol(point),selected,color),
-      text: new Text({ text: cluster ? String(cluster.count) : selected ? point.name + (unknown ? ' · 告警未提供' : '') : unknown ? '?' : '', offsetY: cluster ? 0 : -19, fill: new Fill({ color: '#e2f0fa' }), font: '12px Microsoft YaHei', backgroundFill: cluster ? undefined : new Fill({ color: '#0b182be0' }), padding: [3, 4, 3, 4] }), zIndex: selected ? 30 : 10 });
+    if (cluster) return new Style({
+      image: new Circle({ radius: 15, fill: new Fill({ color: '#173c58' }), stroke: new Stroke({ color, width: 1.5 }) }),
+      text: new Text({ text: String(cluster.count), fill: new Fill({ color: '#e2f0fa' }) }),
+    });
+    const icon = new Style({ image: gisSymbol(point.kind === 'interference' ? 'interference-source' : gisNodeSymbol(point), selected, color) });
+    if (!selected && point.kind !== 'node') return icon;
+    return [icon, new Style({ text: new Text({
+      text: point.name + (selected && unknown ? ' · 告警未提供' : ''),
+      offsetY: -22, font: selected ? '700 14px "Microsoft YaHei", sans-serif' : '600 13px "Microsoft YaHei", sans-serif',
+      fill: new Fill({ color: '#fff' }), stroke: new Stroke({ color: '#152d40', width: 3 }),
+      backgroundFill: new Fill({ color: '#152d407a' }), padding: [2, 4, 2, 4],
+      declutterMode: selected ? 'none' : 'declutter',
+    }), zIndex: selected ? 30 : 10 })];
   } });
 }
 // 视野事件统一转换回 WGS84；与原有业务坐标和接口顺序保持一致。

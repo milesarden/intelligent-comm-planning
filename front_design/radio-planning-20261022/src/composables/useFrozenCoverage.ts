@@ -14,7 +14,7 @@ const active=(job:FrozenCoverageJob|null)=>!!job&&['PENDING','RUNNING'].includes
 export function useFrozenCoverage(options:{query:()=>FrozenCoverageQuery|null;parameters:()=>FrozenCoverageInput;client:()=>FrozenCoverageClient|undefined;owner:()=>string;canWrite:()=>boolean;requestId?:()=>string;storage?:()=>Storage|undefined;pollMs?:number}) {
   const cache=shallowRef<FrozenCoverageCache|null>(null),job=shallowRef<FrozenCoverageJob|null>(null),pending=ref<Pending|null>(null);
   const busy=ref(false),error=ref(''),selectedDeviceId=ref(''),visible=ref(true),invalidationReason=ref('');
-  const display=ref<FrozenCoverageDisplay>('strength');
+  const display=ref<FrozenCoverageDisplay>('field');
   const knownJobId=ref('');
   const bandwidthOptions=shallowRef<FrozenCoverageBandwidthOptions|null>(null),bandwidthReceipt=shallowRef<FrozenCoverageBandwidthSelection|null>(null);
   const bandwidthPending=shallowRef<SelectionPending|null>(null),bandwidthLoading=ref(false),bandwidthSaving=ref(false),bandwidthError=ref('');

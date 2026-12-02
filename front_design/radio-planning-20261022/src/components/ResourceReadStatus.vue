@@ -23,7 +23,7 @@
       <p
         v-if="store.notice"
         class="warning"
-        >{{ store.notice }}</p
+        >{{ uiVisibleText(store.notice) }}</p
       >
       <p
         v-if="store.stale && !store.notice"
@@ -39,7 +39,7 @@
         v-for="message in messages"
         :key="message"
         class="warning"
-        >{{ message }}{{ store.workspace ? '；当前内容属于上次成功查询，尚未更新。' : '' }}</p
+        >{{ uiVisibleText(message) }}{{ store.workspace ? '；当前内容属于上次成功查询，尚未更新。' : '' }}</p
       >
       <p
         v-if="!store.readable"
@@ -57,6 +57,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useResourceReadStore } from '../stores/resource-read';
 const store = useResourceReadStore();

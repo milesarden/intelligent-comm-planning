@@ -626,6 +626,19 @@ def test_confirm_saved_plan_and_replay_request(api, monkeypatch):
     assert confirmed["state"] == "CONFIRMED"
     assert confirmed["current"] is True
     assert confirmed["confirmed_at"] is not None
+    assert "confirmed_configuration" not in plan
+    assert confirmed["confirmed_configuration"] == {
+        "source_plan_id": plan["plan_id"],
+        "source_plan_version": plan["version"],
+        "source_snapshot_id": plan["result"]["snapshot_id"],
+        "confirmed_at": confirmed["confirmed_at"],
+        "configuration": plan["result"]["configuration"],
+    }
+    detail = client.get(f"/api/v1/plans/{plan['plan_id']}", params={
+        "context": "planning", "task_id": saved["task_id"],
+    })
+    assert detail.status_code == 200
+    assert detail.json()["data"]["confirmed_configuration"] == confirmed["confirmed_configuration"]
 
     replay = client.post(f"/api/v1/plans/{plan['plan_id']}/confirm", json=request)
     assert replay.status_code == 200
@@ -637,6 +650,7 @@ def test_confirm_saved_plan_and_replay_request(api, monkeypatch):
     )
     assert repeated.status_code == 200
     assert repeated.json()["data"]["confirmed_at"] == confirmed["confirmed_at"]
+    assert repeated.json()["data"]["confirmed_configuration"] == confirmed["confirmed_configuration"]
 
     reused = dict(request, expected_revision="TREV-other")
     conflict = client.post(f"/api/v1/plans/{plan['plan_id']}/confirm", json=reused)
@@ -728,6 +742,8 @@ def test_confirm_checks_revision_owner_and_switches_current_plan(api, monkeypatc
     }).json()["data"]
     assert first_detail["state"] == "CONFIRMED"
     assert first_detail["current"] is False
+    assert first_detail["confirmed_configuration"]["source_plan_id"] == first["plan_id"]
+    assert second_detail["confirmed_configuration"]["source_plan_id"] == second["plan_id"]
     assert second_detail["state"] == "CONFIRMED"
     assert second_detail["current"] is True
 

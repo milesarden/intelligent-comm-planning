@@ -15,8 +15,8 @@
       :hover-preview="hoverContext"
       :show-coverage="model.showCoverage"
       :show-links="model.showLinks"
+      collapsible-legend
       :show-roads="false"
-      @hover-frozen-devices="model.previewDevices"
     />
     <div class="situation-topbar">
       <div class="situation-messages">
@@ -35,13 +35,18 @@
         <div ref="embeddedControlsTarget" />
       </details>
     </div>
-    <SituationCoverageLegend v-if="model.coverage" class="coverage-legend-position" :overlay="model.coverage" />
     <Teleport v-if="controlsTarget" :to="controlsTarget">
       <section class="situation-controls" aria-label="GIS 态势显示设置">
         <h2>态势显示</h2>
+      <label v-if="embeddedModule && env.unifiedTerrain" class="terrain-scene-control">
+        地形场景
+        <select :value="plainWorkspace ? 'plain' : 'hills'" @change="openTerrainScene(($event.target as HTMLSelectElement).value)">
+          <option value="hills">丘陵</option><option value="plain">平原</option>
+        </select>
+      </label>
         <label v-if="model.canAutoFollow" class="auto-follow"><input type="checkbox" :checked="model.autoFollow" @change="changeAutoFollow" />30 秒内自动跟随最新已转正方案和已保存干扰源</label>
-        <p v-if="model.canAutoFollow && !model.autoFollow" class="source-note">已暂停自动跟随，重新勾选可恢复。切换历史方案时仅显示原冻结干扰源。</p>
-        <p v-if="model.lastCheckedAt" class="source-note">最近核对：{{ lastCheckedTime }}。只读刷新，不启动规划或干扰计算。</p>
+        <p v-if="model.canAutoFollow && !model.autoFollow" class="source-note">自动跟随已暂停</p>
+        <p v-if="model.lastCheckedAt" class="source-note">最近核对：{{ lastCheckedTime }}</p>
         <div class="control-actions">
           <button class="btn primary" :disabled="model.busy" @click="model.refreshLatest">刷新当前转正态势</button>
           <button class="btn" @click="map?.fitAll()">全域查看</button>
@@ -49,30 +54,46 @@
           <button class="btn" @click="map?.returnFrozenNetwork()">返回全网</button>
         </div>
         <p class="frame-label"><strong>{{ frame.label }}</strong><span>{{ frame.version }} · {{ frame.network.nodes.length }} 节点 / {{ frame.network.links.length }} 链路</span></p>
-        <p class="source-note">{{ frame.notice }}</p>
-        <p class="source-note">{{ model.interferenceSourceLabel }}</p>
-        <details class="source-note"><summary>来源详情</summary><p>{{ model.interferenceSourceDetails }}</p></details>
+        <details class="source-note"><summary>来源详情</summary>
+          <p>{{ uiVisibleText(frame.notice) }}</p>
+          <p>{{ model.interferenceSourceLabel }}</p><p>{{ model.interferenceSourceDetails }}</p>
+        </details>
         <button class="btn small" :disabled="model.busy" @click="model.showExample">查看内置受控示例</button>
         <div class="layer-options">
           <label><input v-model="model.showLinks" type="checkbox" />规划链路</label>
           <label><input v-model="model.showCoverage" type="checkbox" :disabled="!coverageDevices.length" />设备覆盖</label>
         </div>
         <label>设备覆盖
-          <select v-model="model.selectedDeviceId" class="input" :disabled="!coverageDevices.length" @change="model.showCoverage = !!model.selectedDeviceId">
-            <option value="">{{ coverageDevices.length ? '选择已计算设备' : '该帧暂无已保存地形覆盖' }}</option>
-            <option v-for="device in coverageDevices" :key="device.device_id" :value="device.device_id">{{ device.device_id }} · {{ device.band || '频段未提供' }}</option>
-          </select>
+          <Select
+            :model-value="model.selectedDeviceId" :options="coverageOptions" option-label="label" option-value="device_id"
+            filter filter-placeholder="搜索站点、设备编号或频段" empty-filter-message="无匹配的设备"
+            :disabled="!coverageOptions.length" placeholder="选择设备查看覆盖状态"
+            @update:model-value="model.selectCoverageDevice"
+          />
         </label>
+        <p v-if="frame.example && model.exampleCoverageBusy" class="source-note" role="status">正在读取内置覆盖…</p>
+        <p v-if="frame.example && model.exampleCoverageError" class="source-note" role="alert">{{ uiVisibleText(model.exampleCoverageError) }}
+          <button type="button" class="btn small" @click="model.retryExampleCoverage">重试读取覆盖</button>
+        </p>
+        <p v-if="frame.coverage?.inherited_from_plan_id" class="source-note">覆盖已从同一冻结快照的候选作业承接。</p>
+        <p v-if="selectedCoverageReason" class="source-note" role="status">{{ uiVisibleText(selectedCoverageReason) }}</p>
+        <details v-if="!coverageDevices.length && !model.exampleCoverageBusy" class="source-note"><summary>暂无覆盖 · 查看计算方法</summary><p>
+          {{ frame.example ? '当前内置示例暂无覆盖。可在主系统进入「网络规划」，为已保存方案计算设备覆盖。'
+            : '本方案暂无可查看的覆盖结果。在「网络规划」打开同一保存版本，点击「进入覆盖计算」，在覆盖面板点击「计算冻结覆盖」。需要修改接收带宽时，先在面板中确认选择。计算完成后返回此处点击「刷新当前转正态势」。' }}
+          <RouterLink v-if="!embeddedModule && !frame.example"
+            :to="{ path: '/planning', query: { taskId: frame.network.identity.task_id, planId: frame.network.identity.plan_id } }">
+            打开对应规划方案
+          </RouterLink>
+        </p></details>
         <label>覆盖表达
           <select v-model="model.coverageDisplay" class="input" :disabled="!coverageDevices.length">
             <option value="strength">强 / 中 / 弱</option><option value="field">预测场强热力</option><option value="boundary">覆盖边界</option>
           </select>
         </label>
-        <p class="source-note">移动光标查看节点及冻结设备信息。此页只读，计算与编辑请进入 GIS 工作台或网络规划。</p>
         <details class="plan-picker" @toggle="loadCatalog" @mouseenter="revealCatalog" @focusin="revealCatalog">
           <summary @click.prevent="revealCatalog">切换已保存方案</summary>
           <button class="text-link" type="button" @click="hideCatalog">收起方案列表</button>
-          <p v-if="model.catalogError" role="alert">{{ model.catalogError }} · 当前态势保留</p>
+          <p v-if="model.catalogError" role="alert">{{ uiVisibleText(model.catalogError) }} · 当前态势保留</p>
           <p v-if="model.listing" role="status">读取方案目录中…</p>
           <button v-for="plan in model.catalog?.items ?? []" :key="plan.id" class="plan-option" :disabled="model.busy" @click="model.openPlan(plan)">
             <strong>{{ plan.name }} · {{ plan.version }}</strong><span>{{ stateLabels[plan.state] }} · {{ plan.savedAt }}</span>
@@ -89,8 +110,8 @@
     </template>
     <div class="map-footnotes">
       <template v-if="plainWorkspace || terrainScene === 'hills'">
-        <p v-if="model.error" class="map-notice error" role="alert">{{ model.error }}</p>
-        <p v-else-if="model.notice" class="map-notice" role="status">{{ model.notice }}</p>
+        <p v-if="model.error" class="map-notice error" role="alert">{{ uiVisibleText(model.error) }}</p>
+        <p v-else-if="model.notice" class="map-notice" role="status">{{ uiVisibleText(model.notice) }}</p>
       </template>
       <span v-if="!env.unifiedTerrain && plainWorkspace" class="terrain-scene-control">地形场景　平原</span>
       <label v-else-if="!env.unifiedTerrain" class="terrain-scene-control">
@@ -105,10 +126,11 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
+import Select from 'primevue/select';
 import MapCanvas from '../components/MapCanvas.vue';
 import PlainTerrainMap from '../components/PlainTerrainMap.vue';
-import SituationCoverageLegend from '../components/SituationCoverageLegend.vue';
 import { useGisSituation } from '../composables/useGisSituation';
 import { env } from '../config/env';
 const menuTarget = inject<Ref<HTMLElement | null>>('applicationMenuTarget', ref(null));
@@ -119,13 +141,38 @@ const model = reactive(useGisSituation());
 const map = ref<InstanceType<typeof MapCanvas>>();
 const terrainScene = ref<'hills' | 'plain'>('hills');
 const plainWorkspace = env.plainTerrain;
+function openTerrainScene(scene: string) {
+  if (scene !== 'plain' && scene !== 'hills') return;
+  const target = new URL(scene === 'plain' ? '/scenes/plain/' : '/', window.location.origin);
+  target.searchParams.set('scene', scene);
+  target.hash = '/embed/situation';
+  window.location.assign(target);
+}
 const frame = computed(() => model.frame);
 const hoverContext = computed(() => ({ key: frame.value.key + ':' + (model.displayingLiveInterferences ? model.liveInterferences?.revision : 'frozen'),
   source: '节点/设备：' + (frame.value.example ? '内置示例 · 冻结规划参数 · 非实测' : '已保存冻结规划参数 · 非实测') + '；' + model.interferenceSourceLabel,
   models: frame.value.example ? model.exampleModels : [] }));
 const lastCheckedTime = computed(() => model.lastCheckedAt ? new Date(model.lastCheckedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '');
 function changeAutoFollow(event: Event) { model.setAutoFollow((event.target as HTMLInputElement).checked); }
-const coverageDevices = computed(() => frame.value.coverage?.result?.devices.filter(device => device.status === 'COMPLETE') ?? []);
+const coverageResults = computed(() => frame.value.example
+  ? (model.exampleIndex?.devices ?? []).map(row => ({ device_id: row.id, node_id: '', band: '', status: row.status, reasons: row.reasons }))
+  : frame.value.coverage?.result?.devices ?? []);
+const coverageDevices = computed(() => coverageResults.value.filter(device => device.status === 'COMPLETE'));
+const coverageOptions = computed(() => {
+  const results = new Map(coverageResults.value.map(device => [device.device_id, device]));
+  const stations = new Map(frame.value.network.nodes.map(node => [node.id, node.name]));
+  const ids = new Set(frame.value.network.devices.map(device => device.id));
+  return [
+    ...frame.value.network.devices.map(device => ({ id: device.id, station: device.station_id, band: device.device_class })),
+    ...coverageResults.value.filter(row => !ids.has(row.device_id)).map(row => ({ id: row.device_id, station: row.node_id, band: row.band })),
+  ].map(device => {
+    const result = results.get(device.id);
+    const complete = result?.status === 'COMPLETE';
+    const reason = complete ? '' : result?.reasons.join('；') || '该设备暂无已保存的覆盖结果';
+    return { device_id: device.id, reason, label: `${device.id} · ${stations.get(device.station) ?? device.station} · ${device.band || '频段未提供'} · ${complete ? '已计算' : '暂无覆盖'}` };
+  });
+});
+const selectedCoverageReason = computed(() => coverageOptions.value.find(row => row.device_id === model.selectedDeviceId)?.reason);
 const stateLabels = { SAVED: '已保存', CONFIRMED: '已确认', REFERENCE: '未达标参考' };
 function loadCatalog(event: Event) {
   if ((event.target as HTMLDetailsElement).open && !model.catalog && !model.listing) void model.queryPlans();

@@ -22,7 +22,7 @@
       v-if="notice"
       role="status"
       class="notice"
-      >{{ notice }}</p
+      >{{ uiVisibleText(notice) }}</p
     >
     <div
       v-show="tab === 'devices'"
@@ -48,14 +48,14 @@
         @busy="statusBusy = $event"
       />
       <p role="status" data-testid="gis-status-cycle" :data-interval-seconds="runtime.snapshot?.values['PAR-01']" :data-parameter-revision="runtime.snapshot?.revision" :data-parameter-epoch="runtime.snapshot?.epoch">
-        {{ status.refreshMode === 'latest' ? '最新状态应用周期' : '状态目录检查周期' }} {{ runtime.snapshot?.values['PAR-01'] ?? '未知' }} s · 参数 {{ runtime.snapshot?.revision ?? '未就绪' }} · {{ status.following ? '正在刷新' : refreshPauseReason ? '刷新已暂停' : '刷新已启用' }}
+        {{ status.refreshMode === 'latest' ? '最新状态应用周期' : '状态目录检查周期' }} {{ runtime.snapshot?.values['PAR-01'] ?? '未知' }} s · 参数 {{ uiVisibleText(runtime.snapshot?.revision ?? '未就绪') }} · {{ status.following ? '正在刷新' : refreshPauseReason ? '刷新已暂停' : '刷新已启用' }}
         <span v-if="(runtime.snapshot?.values['PAR-01'] ?? 0) > 60"> · 状态刷新间隔超过 60 秒</span>
         <span> · 周期不包含请求及地图绘制用时</span>
       </p>
       <p
         v-if="viewedObservationRef"
         class="notice"
-        >观测 {{ viewedObservationRef.datasetId }} · 声明成员
+        >观测 {{ uiVisibleText(viewedObservationRef.datasetId) }} · 声明成员
         {{
           viewedObservationRef.ref.deviceIds.join('、')
         }}；下方分页读取完整快照，未读取成员仍为未知。</p
@@ -159,16 +159,10 @@
             aria-label="显示干扰分析影响区域"
           />影响区域</label
         >
-        <label
-          >影响区透明度<input
-            :value="analysisAreaOpacity"
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            aria-label="干扰分析影响区域透明度"
-            @input="setAnalysisOpacity('area', $event)"
-        /></label>
+        <div class="analysis-slider">
+          <span>影响区透明度 {{ Math.round(analysisAreaOpacity * 100) }}%</span>
+          <AppRangeSlider v-model="analysisAreaOpacity" label="干扰分析影响区域透明度" />
+        </div>
         <label
           ><input
             v-model="analysisLinksVisible"
@@ -176,16 +170,10 @@
             aria-label="显示规划后链路"
           />规划链路</label
         >
-        <label
-          >拓扑透明度<input
-            :value="analysisTopologyOpacity"
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            aria-label="拓扑透明度"
-            @input="setAnalysisOpacity('topology', $event)"
-        /></label>
+        <div class="analysis-slider">
+          <span>拓扑透明度 {{ Math.round(analysisTopologyOpacity * 100) }}%</span>
+          <AppRangeSlider v-model="analysisTopologyOpacity" label="拓扑透明度" />
+        </div>
       </div>
       <div class="interference-map">
         <MapCanvas
@@ -212,7 +200,7 @@
         <p
           v-if="analysis.mapProjection"
           class="muted"
-          >{{ analysis.mapProjection.planId }} · {{ analysis.mapProjection.runId }} ·
+          >本次干扰分析 ·
           {{ analysis.mapProjection.phase === 'PREVIEW' ? '措施预览' : '措施前影响' }}</p
         >
         <p v-if="selectedImpact"
@@ -248,7 +236,8 @@
 </template>
 
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import AppRangeSlider from "./AppRangeSlider.vue";
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import MapCanvas from './MapCanvas.vue';
 import InterferenceAnalysisPanel from './InterferenceAnalysisPanel.vue';
@@ -316,13 +305,6 @@ const analysisAreaVisible = ref(true),
   analysisAreaOpacity = ref(0.8),
   analysisLinksVisible = ref(true),
   analysisTopologyOpacity = ref(1);
-function setAnalysisOpacity(kind: 'area' | 'topology', event: Event) {
-  const text = (event.target as HTMLInputElement).value;
-  const value = text.trim() ? Number(text) : NaN;
-  if (!Number.isFinite(value) || value < 0 || value > 1) return;
-  if (kind === 'area') analysisAreaOpacity.value = value;
-  else analysisTopologyOpacity.value = value;
-}
 const analysisMapIdentity = computed(() =>
   analysis.mapProjection
     ? workbenchMapKey(analysis.mapProjection)
@@ -667,7 +649,7 @@ const hasPending = () =>
       !!analysis.pendingWrites.length));
 const release = auth.registerLeave(requestLeave, hasPending);
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (hasPending()) {
+  if (!auth.sceneRedirecting && hasPending()) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -772,4 +754,5 @@ select {
     max-height: none;
   }
 }
+.analysis-slider { min-width: 130px; }
 </style>

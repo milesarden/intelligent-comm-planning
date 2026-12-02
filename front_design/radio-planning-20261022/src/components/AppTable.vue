@@ -21,6 +21,7 @@
     striped-rows
     row-hover
     scrollable
+    :scroll-height="fillHeight ? 'flex' : undefined"
     paginator-template="CurrentPageReport FirstPageLink PrevPageLink PageLinks NextPageLink LastPageLink RowsPerPageDropdown"
     current-page-report-template="共 {totalRecords} 条 · 第 {first}–{last} 条"
     @update:selection="(value: T) => value && $emit('select', value)"
@@ -134,6 +135,7 @@
   </DataTable>
 </template>
 <script setup lang="ts" generic="T extends { id: string }">
+import { uiVisibleText } from '../services/ui-copy';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import { ref, watch } from 'vue';
@@ -145,6 +147,7 @@ const props = withDefaults(
     sortable?: boolean;
     controlledSort?: boolean;
     compact?: boolean;
+    fillHeight?: boolean;
     tableMinWidth?: string;
     actionsMinWidth?: string;
     detailColumns?: { field: string; header: string }[];
@@ -188,9 +191,9 @@ const emit = defineEmits<{
 function cellValue(row: T, field: string) {
   const value = (row as unknown as Record<string, unknown>)[field];
   if (value == null) return props.compact ? '未提供' : '—';
-  if (props.compact && Array.isArray(value)) return value.length ? value.join(' / ') : '无';
+  if (props.compact && Array.isArray(value)) return value.length ? uiVisibleText(value.join(' / ')) : '无';
   if (props.compact && typeof value === 'boolean') return value ? '是' : '否';
-  return value;
+  return uiVisibleText(value);
 }
 </script>
 <style scoped>

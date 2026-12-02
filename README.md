@@ -6,13 +6,13 @@
 
 ## 使用系统
 
-1. 通过项目指定的受控介质取得完整的 `RadioPlanning_Windows_x64_portable.zip`，在本地核对交付清单和校验文件。
-2. 解压后双击“启动系统.cmd”，通过浏览器访问系统；使用结束后运行“停止系统.cmd”。
-3. 默认地址为 `http://127.0.0.1:18480/`，实际地址以包内 `app/data/runtime/访问地址.txt` 为准。
+从 [r9 Release](https://github.com/milesarden/intelligent-comm-planning/releases/tag/portable-x64-20261202-r9) 下载 Windows x64 或麒麟 x86_64 便携包与同名 SHA-256 文件。各版变更、内嵌入口和复测状态见 [r9 发布说明](docs/releases/20261202-r9.md)。
 
-便携包自带运行环境、前后端、算法、地形和道路数据，使用时无需另装 Python 或 Node.js。源程序目录及打包脚本不能直接作为可运行便携实例。
+- Windows：完整解压后双击 `启动系统.cmd`，使用结束后双击 `停止系统.cmd`。
+- 麒麟：完整解压后进入包目录，执行 `bash ./启动系统.sh`。停止时执行 `bash ./停止系统.sh`。
+- 首选端口为 18480。打开终端打印的地址，或查看包内 `app/data/runtime/访问地址.txt`。内嵌页面按包内「单页嵌入链接」替换为实际端口。
 
-更新已有实例前先安全停止并备份、保留 `app/data/runtime`，其中包含本机账号、数据库、任务、方案和缓存。具体操作见[Windows 便携包说明](packaging/windows/README.md)。
+便携包自带运行环境、前后端、算法、地形和道路数据。更新已有实例前先安全停止并备份两套运行目录 `app/data/runtime`、`scenes/plain/app/data/runtime`。
 
 ## 文件导航
 

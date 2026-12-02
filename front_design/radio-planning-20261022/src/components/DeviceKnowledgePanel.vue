@@ -26,7 +26,7 @@
       v-else-if="store.loadError || error"
       class="error"
       role="alert"
-      >{{ knowledgeText(store.loadError || error)
+      >{{ uiVisibleText(knowledgeText(store.loadError || error))
       }}<button
         class="text-link"
         @click="retry"
@@ -84,12 +84,12 @@
           >
         </article>
       </details>
-      <small class="version">发布快照：{{ data.versionId }}</small>
+      <small class="version">发布快照：{{ uiVisibleText(data.versionId) }}</small>
     </template>
   </section>
 </template>
 <script setup lang="ts">
-import { uiSource } from '../services/ui-copy';
+import { uiVisibleText, uiSource } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 // 当前权限变化时仅禁用操作，保留表单输入。
 const auth = useAuthStore();

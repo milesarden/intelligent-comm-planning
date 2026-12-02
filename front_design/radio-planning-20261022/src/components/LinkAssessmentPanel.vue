@@ -18,7 +18,7 @@
       <p
         v-if="!data"
         role="status"
-        >{{ display.message }}</p
+        >{{ uiVisibleText(display.message) }}</p
       >
       <template v-else>
         <dl class="kv"
@@ -71,6 +71,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, watch } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import { LINK_STATUS_STYLES } from '../config/link-status';

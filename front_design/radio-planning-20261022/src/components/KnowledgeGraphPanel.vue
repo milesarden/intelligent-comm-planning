@@ -70,9 +70,13 @@ const model = computed(() =>
     viewport.value,
     availableMedia.value,
     props.theme,
+    labelZoom(zoom.value),
   ),
 );
 const palette = computed(() => knowledgeGraphPalette(props.theme));
+const zoom = ref(1);
+const labelZoom = (value: number) => value >= 1.8 ? 1.8 : value >= 1.3 ? 1.3 : 1;
+
 function update() {
   if (!readViewport()) return;
   if (!chart) {
@@ -85,6 +89,13 @@ function update() {
         if (event.dataType === 'edge') emit('relation', item.id);
         else emit('entity', item.id);
       }
+    });
+    chart.on('graphroam', () => {
+      const option = chart?.getOption() as { series?: { zoom?: number }[] } | undefined;
+      const next = option?.series?.[0]?.zoom ?? 1;
+      const changed = labelZoom(zoom.value) !== labelZoom(next);
+      zoom.value = next;
+      if (changed) chart?.setOption({ series: [{ id: 'knowledge-graph', data: model.value.nodes }] });
     });
   }
   resizeChart();
@@ -100,6 +111,7 @@ function update() {
           2,
       ]
     : undefined;
+  zoom.value = props.selectedId ? (model.value.nodes.length === 2 ? 0.5 : 0.8) : 1;
   chart?.setOption(
     {
       backgroundColor: 'transparent',
@@ -115,7 +127,7 @@ function update() {
           roam: true,
           scaleLimit: { min: 0.35, max: 4 },
           center,
-          zoom: props.selectedId ? (model.value.nodes.length === 2 ? 0.5 : 0.8) : 1,
+          zoom: zoom.value,
           data: model.value.nodes,
           links: model.value.links,
           edgeSymbol: ['none', 'arrow'],

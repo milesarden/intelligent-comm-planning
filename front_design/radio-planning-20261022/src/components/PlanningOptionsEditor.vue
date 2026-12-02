@@ -44,7 +44,7 @@
             "
             class="field-error"
             role="alert"
-            >{{ fieldIssueMessage(issues, 'frequencyConstraints.' + kind + '.rangeKhz') }}</small
+            >{{ uiVisibleText(fieldIssueMessage(issues, 'frequencyConstraints.' + kind + '.rangeKhz')) }}</small
           ></div
         >
         <small
@@ -65,7 +65,7 @@
             class="field-error"
             role="alert"
             >{{
-              fieldIssueMessage(issues, 'frequencyConstraints.' + kind + '.excludeFreqIds')
+              uiVisibleText(fieldIssueMessage(issues, 'frequencyConstraints.' + kind + '.excludeFreqIds'))
             }}</small
           ></label
         ></template
@@ -81,10 +81,10 @@
         class="field-error"
         role="alert"
         >{{
-          issues
+          uiVisibleText(issues
             .filter((issue) => issue.field === 'frequencyConstraints.' + kind)
             .map((issue) => issue.message)
-            .join('；')
+            .join('；'))
         }}</small
       >
     </fieldset>
@@ -169,7 +169,7 @@
             v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentSolve.fixedCount')"
             class="field-error"
             role="alert"
-            >{{ fieldIssueMessage(issues, 'deploymentSolve.fixedCount') }}</small
+            >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentSolve.fixedCount')) }}</small
           ></label
         >
         <label
@@ -184,7 +184,7 @@
             v-if="inlineIssues && fieldIssueMessage(issues, 'deploymentSolve.solutionCount')"
             class="field-error"
             role="alert"
-            >{{ fieldIssueMessage(issues, 'deploymentSolve.solutionCount') }}</small
+            >{{ uiVisibleText(fieldIssueMessage(issues, 'deploymentSolve.solutionCount')) }}</small
           ></label
         ><small>实际完整结果数量以服务返回为准，受可行方案和既有搜索预算限制。</small></template
       >
@@ -199,10 +199,10 @@
         class="field-error"
         role="alert"
         >{{
-          issues
+          uiVisibleText(issues
             .filter((issue) => issue.field === 'deploymentSolve')
             .map((issue) => issue.message)
-            .join('；')
+            .join('；'))
         }}</small
       >
     </fieldset>
@@ -211,10 +211,10 @@
       class="field-error"
       role="alert"
       >{{
-        issues
+        uiVisibleText(issues
           .filter((issue) => issue.field === 'frequencyConstraints')
           .map((issue) => issue.message)
-          .join('；')
+          .join('；'))
       }}</p
     >
     <ul
@@ -224,12 +224,13 @@
       ><li
         v-for="(issue, index) in issues"
         :key="index"
-        >{{ issue.message }}</li
+        >{{ uiVisibleText(issue.message) }}</li
       ></ul
     >
   </fieldset>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import type { PlanningInput } from '../types/planning';
 import type { PlanningFrequencyResource } from '../types/planning-options';

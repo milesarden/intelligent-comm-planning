@@ -26,44 +26,44 @@
       </select></label>
       <div class="toolbar"><input v-model="store.sourceSearch" type="search" aria-label="搜索确认方案" /><button class="icon-button" title="搜索确认方案" aria-label="搜索确认方案" @click="store.loadSourceOptions(1)"><i class="pi pi-search" aria-hidden="true" /></button><button class="icon-button" title="方案上一页" aria-label="方案上一页" :disabled="!store.sourceDirectory || store.sourceDirectory.page <= 1" @click="store.loadSourceOptions((store.sourceDirectory?.page ?? 1) - 1)"><i class="pi pi-angle-left" aria-hidden="true" /></button><span>{{ store.sourceDirectory?.page ?? 1 }} / {{ Math.max(1, Math.ceil((store.sourceDirectory?.total ?? 0) / 20)) }}</span><button class="icon-button" title="方案下一页" aria-label="方案下一页" :disabled="!store.sourceDirectory || store.sourceDirectory.page * 20 >= store.sourceDirectory.total" @click="store.loadSourceOptions((store.sourceDirectory?.page ?? 1) + 1)"><i class="pi pi-angle-right" aria-hidden="true" /></button></div>
       <p v-if="!store.sourceDirectory?.total">暂无匹配的当前确认方案。</p>
-      <details v-if="store.sourceDirectory?.items.some(row => !row.eligible)"><summary>不可分析来源</summary><p v-for="row in store.sourceDirectory.items.filter(item => !item.eligible)" :key="row.plan_id">{{ row.name }} · {{ row.plan_version }}：{{ row.unavailable_reasons.join('；') }}</p></details>
-      <ul v-if="store.selectedSource?.unavailable_reasons.length"><li v-for="reason in store.selectedSource.unavailable_reasons" :key="reason">{{ reason }}</li></ul>
+      <details v-if="store.sourceDirectory?.items.some(row => !row.eligible)"><summary>不可分析来源</summary><p v-for="row in store.sourceDirectory.items.filter(item => !item.eligible)" :key="row.plan_id">{{ row.name }} · {{ row.plan_version }}：{{ uiVisibleText(row.unavailable_reasons.join('；')) }}</p></details>
+      <ul v-if="store.selectedSource?.unavailable_reasons.length"><li v-for="reason in store.selectedSource.unavailable_reasons" :key="reason">{{ uiVisibleText(reason) }}</li></ul>
       <div class="toolbar"><button class="btn" :disabled="!store.taskContext || store.locked" @click="store.sceneOpen = true">场景与版本</button>
         <span v-if="store.scene">{{ store.scene.version.name }} · v{{ store.scene.version.versionNo }} · {{ store.scene.version.sourceCount }} 源</span>
         <span v-else>尚未选择已保存场景</span>
       </div>
       <p v-if="store.dirty" role="status">场景草稿未保存，不能提交分析。</p>
-      <p v-if="store.scene?.sourceState.state !== 'CURRENT' && store.scene">{{ store.scene.sourceState.reasons.join('；') }}。保留冻结历史。</p>
-      <section v-if="parameterIssues.length" aria-label="干扰源参数问题"><p>请在主资源中补充或修正以下参数，再重新保存场景版本。</p><ul><li v-for="issue in parameterIssues" :key="issue.interferenceId + issue.field">{{ issue.message }}</li></ul></section>
+      <p v-if="store.scene?.sourceState.state !== 'CURRENT' && store.scene">{{ uiVisibleText(store.scene.sourceState.reasons.join('；')) }}。保留冻结历史。</p>
+      <section v-if="parameterIssues.length" aria-label="干扰源参数问题"><p>请在主资源中补充或修正以下参数，再重新保存场景版本。</p><ul><li v-for="issue in parameterIssues" :key="issue.interferenceId + issue.field">{{ uiVisibleText(issue.message) }}</li></ul></section>
       <p v-if="store.scene">天线增益须明确填写，0 和负增益均可；空方向图按全向、空占空比按连续发射计算。高程由冻结地形模型处理。</p>
       <button class="btn primary" :disabled="!store.canAnalyze || store.locked || parameterIssues.length > 0" @click="store.submitAnalysis()"><i class="pi pi-play" aria-hidden="true" /> 提交干扰分析</button>
       <section v-if="store.taskContext && store.context?.active_run_ids.length" aria-label="活动分析"><p>已有活动分析</p><button v-for="id in store.context.active_run_ids" :key="id" class="text-link" :disabled="store.locked" @click="store.selectRun(id)">查看 {{ id }}</button></section>
       <section v-if="store.pendingWrites.length" aria-label="待核实写入">
-        <div v-for="row in store.pendingWrites" :key="row.request_id"><p>受理状态待核实 · {{ row.request_id }}</p>
+        <div v-for="row in store.pendingWrites" :key="row.request_id"><p>受理状态待核实</p>
           <button class="btn small" :disabled="store.busy" @click="store.resolvePending(row.request_id)">查询回执</button>
           <button class="btn small" :disabled="store.busy" @click="store.resolvePending(row.request_id, true)">重试原请求</button>
         </div>
       </section>
-      <p v-if="store.lastReceipt" class="muted">受理回执 {{ store.lastReceipt.request_id }} · {{ store.lastReceipt.object_id }}</p>
-      <p v-if="store.error" role="alert">{{ store.error }}</p>
-      <p v-if="store.queryError" role="alert">{{ store.queryError }} <button class="text-link" :disabled="store.locked" @click="store.query()">重试查询</button></p>
+      <p v-if="store.lastReceipt" class="muted">已收到受理回执</p>
+      <p v-if="store.error" role="alert">{{ uiVisibleText(store.error) }}</p>
+      <p v-if="store.queryError" role="alert">{{ uiVisibleText(store.queryError) }} <button class="text-link" :disabled="store.locked" @click="store.query()">重试查询</button></p>
       <template v-if="store.selected">
         <h4>{{ store.selected.plan_version }} · {{ labels[store.selected.state] }}</h4>
         <p>{{ store.selected.phase }} · {{ store.selected.progress }}%</p><progress max="100" :value="store.selected.progress" />
         <p class="muted">数据性质：{{ uiCode(store.selected.data_origin) }} · 模型预测</p>
-        <details><summary>运行来源详情</summary><p>运行编号：{{ store.selected.run_id }}</p><p>原始数据性质：{{ store.selected.data_origin }}</p></details>
+        <details><summary>运行来源详情</summary><p>原始数据性质：{{ store.selected.data_origin }}</p></details>
         <p>冻结场景 {{ store.selected.source.name }} · v{{ store.selected.source.versionNo }}</p>
         <details v-if="store.selected.analysis_parameters" aria-label="分析有效参数及来源"><summary>分析有效参数及来源</summary>
           <section v-for="row in store.selected.analysis_parameters" :key="row.interference_id"><h4>{{ row.name }} · {{ row.interference_id }}</h4><dl><template v-for="(value, field) in row.parameters" :key="field"><dt>{{ interferenceParameterLabels[field] || field }}</dt><dd>{{ value === null ? '不适用或未提供' : uiCode(value) }} · {{ row.sources[field] }}</dd></template></dl></section>
         </details>
         <p v-else>历史运行未记录标准化参数来源，保留原冻结快照。</p>
-        <p v-if="store.selected.source_state.state !== 'CURRENT'" role="status">{{ store.selected.source_state.reasons.join('；') }}</p>
-        <p v-if="store.selected.error" role="alert">{{ store.selected.error }}</p>
+        <p v-if="store.selected.source_state.state !== 'CURRENT'" role="status">{{ uiVisibleText(store.selected.source_state.reasons.join('；')) }}</p>
+        <p v-if="store.selected.error" role="alert">{{ uiVisibleText(store.selected.error) }}</p>
         <button v-if="['PENDING', 'RUNNING'].includes(store.selected.state)" class="btn" :disabled="!store.executable || store.locked" @click="store.cancelAnalysis()"><i class="pi pi-stop" aria-hidden="true" /> 请求取消分析</button>
         <p v-if="store.selected.state === 'CANCEL_REQUESTED'" role="status">取消已请求，等待算法检查点确认。</p>
         <template v-if="store.selected.result">
           <button v-if="store.selected.state === 'SUCCESS'" class="btn small" @click="exportAnalysis">导出分析结果与措施</button>
-          <p v-if="exportError" role="alert">{{ exportError }}</p>
+          <p v-if="exportError" role="alert">{{ uiVisibleText(exportError) }}</p>
           <div class="toolbar" role="group" aria-label="影响状态"><button class="btn small" :aria-pressed="!store.effectiveAfter" @click="store.after = false">措施前</button><button class="btn small" :aria-pressed="store.effectiveAfter" :disabled="!store.canPreviewAfter" @click="store.after = true">措施后预测</button></div>
           <p v-if="store.impact">预测受扰节点 {{ store.impact.summary.affected_nodes }} · 链路 {{ store.impact.summary.affected_links }}</p>
           <fieldset class="levels"><legend>受扰等级</legend><label v-for="(label, key) in levelNames" :key="key"><input v-model="store.levels" type="checkbox" :value="key" />{{ label }}</label></fieldset>
@@ -75,8 +75,8 @@
           <h4>抗干扰措施</h4>
           <div v-for="row in store.selected.result.measures" :key="row.measure_id" class="measure-row" :data-measure-id="row.measure_id">
             <button class="text-link" @click="store.loadMeasurePreview(row.measure_id)"><strong>P{{ row.priority }} · {{ row.title }}</strong><span>{{ row.detail }}</span></button>
-            <span v-if="!row.available">{{ row.unavailable_reasons.join('；') }}</span>
-            <template v-for="target in measureTargets?.find(item => item.measureId === row.measure_id)?.targets ?? []" :key="target.kind"><button class="text-link" :disabled="!!target.reason" :title="target.reason" @click="target.locate()">{{ target.label }} · {{ target.id }}</button></template>
+            <span v-if="!row.available">{{ uiVisibleText(row.unavailable_reasons.join('；')) }}</span>
+            <template v-for="target in measureTargets?.find(item => item.measureId === row.measure_id)?.targets ?? []" :key="target.kind"><button class="text-link" :disabled="!!target.reason" :title="uiVisibleText(target.reason)" @click="target.locate()">{{ target.label }} · {{ target.id }}</button></template>
           </div>
           <p v-if="!store.selected.result.measures.length">未生成可采纳措施。</p>
           <details v-if="store.selected.result.measure_review.length"><summary>五类措施逐项结论</summary><ReadableData :value="store.selected.result.measure_review" /></details>
@@ -85,13 +85,13 @@
           <div v-if="store.selected.result.notes.length" class="muted" aria-label="计算说明"><ReadableData :value="store.selected.result.notes" /></div>
         </template>
       </template>
-      <p v-if="store.notice" role="status">{{ store.notice }}</p><p v-if="targetNotice" role="status">{{ targetNotice }}</p>
+      <p v-if="store.notice" role="status">{{ uiVisibleText(store.notice) }}</p><p v-if="targetNotice" role="status">{{ uiVisibleText(targetNotice) }}</p>
     </template>
     <InterferenceSceneDrawer :visible="store.sceneOpen" :task-context="store.taskContext" @update:visible="store.sceneOpen = $event" />
   </section>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import ReadableData from './ReadableData.vue';
 import { computed, ref, watch } from 'vue';
 import { useInterferenceStore } from '../stores/interference';

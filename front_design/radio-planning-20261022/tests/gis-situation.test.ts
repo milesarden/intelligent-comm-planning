@@ -8,6 +8,7 @@ import type { GisNetwork, GisPlanSurface } from '../src/types/gis-plan';
 import type { FrozenCoverageCache } from '../src/types/frozen-coverage';
 import type { ResourceTerrain } from '../src/types/resource-read';
 import plainTerrain from '../src/assets/terrain/plain.json';
+import { createExampleCoverageSource } from '../src/services/example-coverage';
 
 function row(id = 'P1', state: PlanningPlanSummary['state'] = 'SAVED', savedAt = '2026-11-03T08:00:00+08:00'): PlanningPlanSummary {
   return { id, taskId: 'T1', name: `方案 ${id}`, version: 'V2', state, current: false, sourceChanged: false, savedAt };
@@ -162,16 +163,37 @@ describe('GIS只读首页受控示例与整帧刷新', () => {
     await model.openPlan(row('NO-SOURCES')); expect(model.frame.value.interferences).toEqual([]);
     expect(model.frame.value.notice).toContain('该旧方案未保留同版干扰源'); model.stop();
   });
-  it('内置V6覆盖通过严格绑定校验，移动到有缓存的节点显示对应设备，缺源节点不画覆盖', async () => {
-    const { model } = fixture(); await model.initialize();
-    const cache = model.frame.value.coverage!;
-    expect(cache.anchor.snapshot_id).toBe('SNP-GIS-EXAMPLE-1'); expect(cache.result?.solution_id).toBe('GIS-EXAMPLE-1');
-    expect(cache.result?.devices).toHaveLength(4); expect(cache.anchor.engine_version).toBe('V01-6');
-    expect(cache.result?.devices.every(device => device.computations.every(computation => computation.shape === 'CELLS'))).toBe(true);
+  it.each([false, true])('内置 V6 分场景按设备请求并验证全部分片，平原=%s', async plain => {
+    const requests: string[] = [];
+    const load = vi.fn(async (url: string) => {
+      const local = url.replace(/^.*?maps\//, 'public/maps/').split('?')[0];
+      requests.push(local);
+      return new Response(Uint8Array.from(readFileSync(local)));
+    });
+    const source = createExampleCoverageSource(plain, load as typeof fetch);
+    const { services } = fixture();
+    const model = createGisSituation(services, plain, source);
+    await model.initialize();
+    await vi.waitFor(() => expect(model.exampleIndex.value).not.toBeNull());
+    expect(requests).toHaveLength(1);
+    const index = model.exampleIndex.value!;
+    expect(index.devices).toHaveLength(model.frame.value.network.devices.length);
+    const complete = index.devices.filter(row => row.status === 'COMPLETE');
+    expect(complete).toHaveLength(plain ? 230 : 173);
     expect(model.coverage.value).toBeNull();
-    const device = cache.result!.devices[0].device_id; model.previewDevices(['NO-COVERAGE', device]);
-    expect(model.coverage.value?.deviceId).toBe(device); expect(model.coverage.value?.bandwidthSelection).toEqual({ selectionId: cache.bandwidth_selection_id, selectionHash: cache.bandwidth_selection_hash });
-    model.previewDevices(['NO-COVERAGE']); expect(model.coverage.value).toBeNull(); expect(model.selectedDeviceId.value).toBe(''); model.stop();
+    expect((await Promise.all(complete.map(row => source.device(index, row, AbortSignal.timeout(8000)))))
+      .map(row => row.result!.devices[0].device_id)).toEqual(complete.map(row => row.id));
+    await model.selectCoverageDevice(complete[0].id);
+    expect(model.coverage.value?.deviceId).toBe(complete[0].id);
+    const total = requests.length;
+    await model.selectCoverageDevice(complete[0].id);
+    expect(requests.length).toBe(total);
+    const missing = index.devices.find(row => row.status !== 'COMPLETE')!;
+    expect(missing.reasons.length).toBeGreaterThan(0);
+    await model.selectCoverageDevice(missing.id);
+    expect(model.coverage.value).toBeNull();
+    expect(requests.length).toBe(total);
+    model.stop();
   });
   it('新选择取消前一请求，旧网络晚到不能替换新帧', async () => {
     const { model, services } = fixture(), pending = deferred<GisNetwork>();

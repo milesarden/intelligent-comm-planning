@@ -17,8 +17,7 @@
           /><span
             >{{ plan.name }} · {{ plan.version
             }}<small
-              >{{ plan.taskId }} ·
-              {{ 'originLabel' in plan ? plan.originLabel : planOriginLabel(plan) }}
+              >{{ 'originLabel' in plan ? plan.originLabel : planOriginLabel(plan) }}
               {{ plan.sourceChanged ? '· 历史参考' : '' }}</small
             ></span
           ></label
@@ -37,7 +36,7 @@
         v-if="error"
         class="notice warn section-gap"
         role="alert"
-        >{{ error }}</p
+        >{{ uiVisibleText(error) }}</p
       >
     </div>
     <p
@@ -82,6 +81,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, ref, watch } from 'vue';
 import type { PlanVersion } from '../types/domain';
 import { planOriginLabel } from '../services/planning-snapshot';
@@ -143,7 +143,6 @@ const columns = [
   { field: 'name', header: '方案' },
   { field: 'version', header: '版本' },
   { field: 'origin', header: '方案来源' },
-  { field: 'solutionId', header: '完整结果 ID' },
   { field: 'radioCount', header: '新增部署单元数' },
   { field: 'connectivityPercent', header: '连通率 / %' },
   { field: 'totalRadiatedPowerW', header: '总功率 / W' },

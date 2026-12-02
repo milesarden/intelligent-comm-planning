@@ -50,7 +50,7 @@
     <p
       v-if="store.error"
       role="alert"
-      >{{ store.error }}</p
+      >{{ uiVisibleText(store.error) }}</p
     >
     <template #footer
       ><button
@@ -68,6 +68,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useSystemStore } from '../stores/system';
 import { permissions as mockPermissions } from '../config/permissions';

@@ -30,7 +30,7 @@ describe('显式导入预检/确认/回执', () => {
     const handler = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'upload')!;
     const code = ts.transpileModule('let uploadSerial = 0;\n' + handler.getText(ast) + '\nreturn upload;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
     const uploading = { value: false };
-    const upload = new Function('props', 'store', 'fileSource', 'uploading', code)({ canImport: true, visible: true }, store, { value: 'preset' }, uploading) as (event: Event) => Promise<void>;
+    const upload = new Function('props', 'store', 'fileSource', 'uploading', 'chosenObservation', code)({ canImport: true, visible: true }, store, { value: 'preset' }, uploading, { value: '' }) as (event: Event) => Promise<void>;
     return { uploading, upload: (text: () => Promise<string>, size = 20) => upload({ target: { files: [{ size, text }], value: 'selected.json' } } as unknown as Event) };
   }
   it('异步新文件读取前即失效旧preview，两个晚到文件只接收最后选择', async () => {

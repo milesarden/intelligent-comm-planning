@@ -17,11 +17,12 @@
     </div>
     <p v-if="!presets.length" role="status">{{ task.loading ? '正在读取例程目录…' : '例程目录暂不可用，请先读取或刷新资源。' }}</p>
     <p class="quick-guide">① 载入，或下载一个 XLSX 后导入　② 保存任务　③ 提交规划</p>
-    <p v-if="message" role="status">{{ message }}</p>
-    <p v-if="error" class="notice warn" role="alert">{{ error }}</p>
+    <p v-if="message" role="status">{{ uiVisibleText(message) }}</p>
+    <p v-if="error" class="notice warn" role="alert">{{ uiVisibleText(error) }}</p>
   </section>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useTaskInputStore } from '../stores/task-input';
 import { useAuthStore } from '../stores/auth';

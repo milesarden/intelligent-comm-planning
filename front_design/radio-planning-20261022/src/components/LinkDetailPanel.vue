@@ -15,7 +15,7 @@
           :style="{ color: quality.color }"
           >{{ quality.label }}</span
         ></h4
-      ><p class="detail-note">网络快照：{{ context.snapshotId }}</p
+      ><p class="detail-note">数据来源：规划网络快照</p
       ><p
         v-if="hidden"
         class="detail-note"
@@ -46,7 +46,7 @@
         v-if="detail.state !== 'ready'"
         class="detail-note"
         role="status"
-        >{{ detail.message }}</p
+        >{{ uiVisibleText(detail.message) }}</p
       ><!-- 只有匹配当前网络的有效资料才能进入指标和趋势，旧结果不留在画布中。 --><template
         v-else-if="latest && detail.record"
         ><p class="detail-note"
@@ -73,7 +73,7 @@
             ><p
               class="metric-reason"
               v-if="latest.metrics[item.key].reason"
-              >{{ latest.metrics[item.key].reason }}</p
+              >{{ uiVisibleText(latest.metrics[item.key].reason) }}</p
             ></article
           ></div
         ><LinkHistoryChart
@@ -86,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import { LINK_STATUS_STYLES } from '../config/link-status';

@@ -3,14 +3,14 @@
     :visible="visible"
     title="打开任务或从例程开始"
     width="900px"
-    subtitle="内置例程载入为新草稿；已保存任务按任务编号打开服务端版本。"
+    subtitle="内置例程载入为新草稿；可从列表打开已保存任务。"
     @update:visible="emit('update:visible', $event)"
     ><TaskQuickStart :active="visible && !opening" @started="started" />
     <h3>已保存任务</h3>
     <div class="toolbar"
       ><input
         v-model="task.libraryQuery.search"
-        placeholder="任务编号或名称"
+        placeholder="输入任务名称"
         @keyup.enter="task.queryLibrary(1)"
       /><button
         class="btn"
@@ -20,7 +20,7 @@
     ><p
       v-if="task.error"
       class="notice warn"
-      >{{ task.error }}</p
+      >{{ uiVisibleText(task.error) }}</p
     >
     <AppTable
       :rows="task.library?.items.map((t) => ({ id: t.taskId, ...t })) ?? []"
@@ -58,6 +58,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 // 任务库只读取当前页，仅保留服务分页及顺序，禁止页内再次分页／排序。
 // 打开任务前由共享状态层处理未保存输入。
 import { ref, watch } from 'vue';
@@ -76,7 +77,6 @@ watch(
   },
 );
 const columns = [
-  { field: 'taskId', header: '任务编号', sortable: false },
   { field: 'name', header: '名称', sortable: false },
   { field: 'updatedAt', header: '保存时间', sortable: false },
 ];

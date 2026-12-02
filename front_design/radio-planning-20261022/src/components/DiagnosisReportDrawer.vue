@@ -40,17 +40,17 @@
             ></tbody
           ></table
         ></section
-      ><details><summary>原始诊断依据</summary><pre>{{ rawEvidence }}</pre></details></article
+      ></article
     ><template #footer
       ><p v-if="!auth.can('diagnosis.export')">当前角色可查看报告，无文件导出权限。</p
       ><p
         v-if="error"
         class="error"
-        >{{ error }}</p
-      ><div class="downloads"
+        >{{ uiVisibleText(error) }}</p
+      ><p v-if="notice" role="status">{{ notice }}</p><div class="downloads"
         ><span v-if="exporting">正在生成文件…</span
         ><button
-          v-for="format in ['docx', 'pdf', 'json'] as const"
+          v-for="format in ['docx', 'pdf', 'html', 'json'] as const"
           :key="format"
           class="btn primary"
           :disabled="!auth.can('diagnosis.export') || exporting"
@@ -62,12 +62,13 @@
   >
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { useAuthStore } from '../stores/auth';
 // 当前权限变化时仅禁用操作，保留表单输入。
 const auth = useAuthStore();
 import { computed } from 'vue';
 import Drawer from 'primevue/drawer';
-import type { DiagnosisRecord, ReportFormat } from '../types/diagnosis';
+import type { DiagnosisRecord, DiagnosisDownloadFormat } from '../types/diagnosis';
 import { diagnosisReportSections } from '../reports/diagnosis-report';
 import { diagnosisFigureSvg } from '../reports/diagnosis-figure';
 import { diagnosisOriginLabel } from '../services/diagnosis-presentation';
@@ -76,20 +77,16 @@ const props = defineProps<{
   record: DiagnosisRecord;
   exporting: boolean;
   error: string;
+  notice?: string;
 }>();
-defineEmits<{ close: []; download: [format: ReportFormat] }>();
+defineEmits<{ close: []; download: [format: DiagnosisDownloadFormat] }>();
 const sections = computed(() => diagnosisReportSections(props.record));
-const rawEvidence = computed(() => JSON.stringify({
-  interferenceOrigin: props.record.network.workflow?.interferenceOrigin ?? null,
-  conclusions: props.record.result.conclusions.map(conclusion => ({ object: conclusion.label, branches: conclusion.branches })),
-}, null, 2));
 // SVG 由内部绘图器生成，所有来源文本在绘图器中转义。
 const figure = computed(
   () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagnosisFigureSvg(props.record))}`,
 );
 </script>
 <style scoped>
-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font-size: var(--font-control); }
 .report-paper {
   background: #f7f9fc;
   color: #243a51;

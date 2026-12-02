@@ -4,6 +4,15 @@ import type { PlanningPlanSummary } from '../src/types/planning-api';
 import type { ResourceReadWorkspace, ReadInterference } from '../src/types/resource-read';
 import type { GisNetwork, GisPlanSurface } from '../src/types/gis-plan';
 import { GIS_REFRESH_INTERVAL_MS as interval } from '../src/services/gis-read-poller';
+import archivedCoverage from '../src/config/gis-situation-coverage.json';
+import { readFrozenCoverageCache } from '../src/services/frozen-coverage-decode';
+
+const exampleAnchor = archivedCoverage.anchor;
+const archive = readFrozenCoverageCache(archivedCoverage, {
+  context: 'gis', planId: exampleAnchor.plan_id, taskId: exampleAnchor.task_id,
+  snapshotId: exampleAnchor.snapshot_id, resourceRevision: exampleAnchor.resource_revision,
+  bandwidthSelection: { selectionId: archivedCoverage.bandwidth_selection_id, selectionHash: archivedCoverage.bandwidth_selection_hash },
+}, archivedCoverage.parameters);
 
 function row(id: string): PlanningPlanSummary {
   return { id, taskId: 'T1', name: '已转正 '+id, version: 'V1', state: 'CONFIRMED', current: true, sourceChanged: false, savedAt: '2026-11-03T08:00:00+08:00' };
@@ -67,7 +76,7 @@ describe('首页30秒自动跟随与独立已保存干扰源', () => {
   it('同一已转正帧只做目录/资源检查，不重载DEM或重置覆盖选择、表达与链路开关', async () => {
     const e=fixture();
     vi.mocked(e.services.queryPlans).mockImplementation(async input => ({ items:[row('P1')],total:1,pageNum:input.pageNum,pageSize:input.pageSize }));
-    e.services.getCoverage=vi.fn(async query => ({ ...gisExampleFrame().coverage!, anchor:{ ...gisExampleFrame().coverage!.anchor,plan_id:query.planId,task_id:query.taskId,snapshot_id:query.snapshotId } }));
+    e.services.getCoverage=vi.fn(async query => ({ ...archive, anchor:{ ...archive.anchor,plan_id:query.planId,task_id:query.taskId,snapshot_id:query.snapshotId } }));
     await e.model.refreshLatest(); const before=e.model.frame.value;
     e.model.selectedDeviceId.value=before.coverage!.result!.devices[0]!.device_id;
     e.model.showCoverage.value=true; e.model.coverageDisplay.value='field'; e.model.showLinks.value=false;
@@ -79,7 +88,7 @@ describe('首页30秒自动跟随与独立已保存干扰源', () => {
   it('最新转正方案改变时发布新冻结帧，仍保留新帧可用的设备覆盖选择与图层偏好', async () => {
     const e=fixture(); let latest='P1';
     vi.mocked(e.services.queryPlans).mockImplementation(async input => ({ items:[row(latest)],total:1,pageNum:input.pageNum,pageSize:input.pageSize }));
-    e.services.getCoverage=vi.fn(async query => ({ ...gisExampleFrame().coverage!, anchor:{ ...gisExampleFrame().coverage!.anchor,plan_id:query.planId,task_id:query.taskId,snapshot_id:query.snapshotId } }));
+    e.services.getCoverage=vi.fn(async query => ({ ...archive, anchor:{ ...archive.anchor,plan_id:query.planId,task_id:query.taskId,snapshot_id:query.snapshotId } }));
     await e.model.refreshLatest(); const selected=e.model.frame.value.coverage!.result!.devices[0]!.device_id;
     e.model.selectedDeviceId.value=selected; e.model.showCoverage.value=true; e.model.coverageDisplay.value='boundary'; e.model.showLinks.value=false;
     latest='P2'; await vi.advanceTimersByTimeAsync(interval);
@@ -95,7 +104,10 @@ describe('首页30秒自动跟随与独立已保存干扰源', () => {
     await vi.advanceTimersByTimeAsync(interval); expect(e.model.liveInterferences.value?.revision).toBe('resource-two'); expect(e.model.error.value).toBe(''); e.model.stop();
   });
   it('只有干扰源版本改变时不替换冻结帧，也不清除正在显示的设备覆盖', async () => {
-    const e=fixture(); await e.model.refreshLatest(); const before=e.model.frame.value;
+    const e=fixture();
+    e.services.getCoverage=vi.fn(async query => ({ ...archive, anchor: { ...archive.anchor, plan_id: query.planId, task_id: query.taskId, snapshot_id: query.snapshotId } }));
+    vi.mocked(e.services.queryPlans).mockImplementation(async input => ({ items: [row('P1')], total: 1, pageNum: input.pageNum, pageSize: input.pageSize }));
+    await e.model.refreshLatest(); const before=e.model.frame.value;
     const selected=before.coverage!.result!.devices[0]!.device_id;
     e.model.selectedDeviceId.value=selected; e.model.showCoverage.value=true; e.model.coverageDisplay.value='boundary';
     e.setRevision('resource-two'); await vi.advanceTimersByTimeAsync(interval);

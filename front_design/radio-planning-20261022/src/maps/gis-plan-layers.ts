@@ -6,7 +6,7 @@ import VectorLayer from 'ol/layer/Vector';
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style';
 import type { GisNetwork } from '../types/gis-plan';
 import { projectCoordinate } from './layers';
-import { LINK_STATUS_STYLES } from '../config/link-status';
+import { planningLinkStatus } from '../config/link-status';
 import { GIS_SITUATION_LABELS, gisNodeSymbol, gisSymbol } from './gis-symbols';
 
 // 冻结计划使用独立要素身份，点击不能落到当前资源同名对象。
@@ -36,22 +36,25 @@ export function gisPlanLayer(
       b = positions.get(link.b);
     if (!a || !b) continue;
     const active = link.id === selected.link || routeLinks.has(link.id);
-    const quality=link.planned_state?LINK_STATUS_STYLES[link.planned_state]:null;
+    const quality = planningLinkStatus(link.planned_state);
+    const priority = active ? 5 : link.planned_state === 'FAULT' ? 3 : link.planned_state === 'WARNING' ? 2 : 1;
+    const lineDash = link.backup ? [7, 5] : undefined;
     const feature = new Feature({
       geometry: new LineString([projectCoordinate(a), projectCoordinate(b)]),
       kind: 'frozen-plan-link',
+      link,
       objectId: link.id,
       snapshot,
     });
-    feature.setStyle(
-      new Style({
-        stroke: new Stroke({
-          color: active ? [255, 224, 138, opacity] : quality?quality.color+Math.round(opacity*255).toString(16).padStart(2,'0'):[149,162,176,opacity],
-          width: active ? 4 : quality?.width??1.5,
-          lineDash: link.backup ? [7, 5] : undefined,
-        }),
-      }),
-    );
+    const alpha = Math.round(opacity * 255).toString(16).padStart(2, '0');
+    const line = new Style({
+      stroke: new Stroke({ color: quality.color + alpha, width: quality.width, lineDash, lineCap: 'butt' }),
+      zIndex: priority * 2,
+    });
+    feature.setStyle(active ? [new Style({
+      stroke: new Stroke({ color: '#e8f4ff' + alpha, width: quality.width + 4, lineDash, lineCap: 'butt' }),
+      zIndex: priority * 2 - 1,
+    }), line] : line);
     features.push(feature);
   }
   for (const demand of network.demands) {
@@ -94,38 +97,21 @@ export function gisPlanLayer(
     const devices = network.devices.filter(device => device.station_id === node.id);
     const hf = devices.filter(device => device.device_class === 'HF').length;
     const vu = devices.length - hf;
-    const situation = display.readonlySituation;
-    const name = active || situation ? new Text({
-      text: node.name,
-      offsetY: situation ? -20 : -18,
-      font: situation ? GIS_SITUATION_LABELS.font : undefined,
-      declutterMode: situation ? 'declutter' : undefined,
-      fill: new Fill({ color: '#fff' }),
-      stroke: new Stroke({ color: '#152d40', width: 3 }),
-      padding: situation ? [2, 4, 2, 4] : undefined,
-    }) : undefined;
-    const bands = situation ? [hf ? `HF ${hf}` : '', vu ? `VUHF ${vu}` : ''].filter(Boolean).join(' · ')
-      : `HF ${hf} · VUHF ${vu}`;
-    const count = devices.length ? new Style({ text: new Text({
-      text: bands,
-      offsetY: 23,
-      font: situation ? GIS_SITUATION_LABELS.font : '10px Microsoft YaHei',
-      declutterMode: situation ? 'declutter' : undefined,
-      fill: new Fill({ color: '#d6e9f4' }),
-      backgroundFill: new Fill({ color: '#102638d9' }),
-      padding: [2, 4, 2, 4],
-    }) }) : undefined;
-    if (situation) {
-      // 站点实体始终可见且可命中，避让只作用于数量和名称。
-      const overview = [new Style({ image })];
-      if (count) overview.push(count);
-      const detail = [...overview, new Style({ text: name, zIndex: active ? 2 : 1 })];
-      feature.setStyle((_feature, resolution) => active || resolution <= GIS_SITUATION_LABELS.detailResolution
-        ? detail : overview);
-    } else {
-      const station = new Style({ image, text: name });
-      feature.setStyle(count ? [station, count] : station);
-    }
+    const name = new Style({ text: new Text({
+      text: node.name, offsetY: -22, declutterMode: active ? 'none' : 'declutter',
+      font: active ? '700 14px "Microsoft YaHei", sans-serif' : '600 13px "Microsoft YaHei", sans-serif',
+      fill: new Fill({ color: '#fff' }), stroke: new Stroke({ color: '#152d40', width: 3 }),
+      backgroundFill: new Fill({ color: '#152d407a' }), padding: [2, 4, 2, 4],
+    }), zIndex: active ? 20 : 10 });
+    const bands = [hf ? `HF ${hf}` : '', vu ? `VUHF ${vu}` : ''].filter(Boolean).join(' · ');
+    const count = bands && new Style({ text: new Text({
+      text: bands, offsetY: 18, font: '10px "Microsoft YaHei", sans-serif',
+      declutterMode: 'declutter', fill: new Fill({ color: '#b9d6e7' }),
+      stroke: new Stroke({ color: '#152d40', width: 2 }),
+    }) });
+    const overview = [new Style({ image }), name];
+    const detail = count ? [...overview, count] : overview;
+    feature.setStyle((_feature, resolution) => active || resolution <= GIS_SITUATION_LABELS.bandCountResolution ? detail : overview);
     features.push(feature);
   }
   return new VectorLayer({ source: new VectorSource({ features }), zIndex: 45,

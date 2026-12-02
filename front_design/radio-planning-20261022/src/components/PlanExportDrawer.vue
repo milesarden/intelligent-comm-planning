@@ -27,7 +27,7 @@
     ><p
       v-if="error"
       role="alert"
-      >{{ error }}</p
+      >{{ uiVisibleText(error) }}</p
     >
     <template #footer
       ><button
@@ -40,7 +40,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
-import { uiCode } from '../services/ui-copy';
+import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { ref } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { previewService } from '../services';

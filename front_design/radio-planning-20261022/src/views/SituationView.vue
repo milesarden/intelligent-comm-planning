@@ -10,20 +10,18 @@
     <div class="situation-toolbar">
       <!-- 模式条使用文字和颜色共同提示当前可编辑范围。 -->
       <div class="toolbar">
-        <button v-if="httpMode && auth.can('planning.view')" class="btn small" :disabled="editor.busy || fault.active.value" @click="toggleFrozenPlans">
-          {{ frozenView ? '返回当前资源' : '查看已保存方案' }}
-        </button>
-        <button v-if="frozenView && analysisReturn" class="btn small" :onClick="analysisReturn.open">返回规划方案</button>
         <!-- 页面标题与导航同名，沿用业务页面共享的标题样式。 -->
         <h1>GIS 工作台</h1>
         <span class="divider" /><span class="muted">{{ env.plainTerrain ? '平原区域通信保障' : '太行山地区域通信保障' }}</span
         ><span
           class="chip blue"
           aria-label="当前视图数据来源"
+          :title="!frozenView && !editing && !fault.active.value ? '当前资源点位。业务结果为历史快照。' : undefined"
           >{{ visibleSource }}</span
         >
       </div>
-      <div class="toolbar">
+      <div class="toolbar workbench-actions">
+        <TerrainSceneSwitcher v-if="embeddedModule && env.unifiedTerrain" sync-embedded />
         <button
           class="btn small"
           :disabled="
@@ -32,7 +30,12 @@
           @click="workspace.refresh()"
           >{{ workspace.read.refreshing ? '正在刷新' : '刷新资源' }}</button
         >
+        <button v-if="httpMode && auth.can('planning.view')" class="btn small" :disabled="editor.busy || fault.active.value" @click="toggleFrozenPlans">
+          {{ frozenView ? '返回当前资源' : '查看已保存方案' }}
+        </button>
+        <button v-if="frozenView && analysisReturn" class="btn small" :onClick="analysisReturn.open">返回规划方案</button>
         <span
+          v-if="editing || fault.active.value"
           class="mode-indicator"
           role="status"
           ><i
@@ -94,28 +97,7 @@
             退出编辑
           </button>
         </template>
-      </div>
-    </div>
-    <GisFrozenPlanPanel v-if="frozenView" ref="frozenPanel" :services="frozenServices" :operations="frozenOperationServices"
-      :initial-tab="frozenInitialTab" :current-resource-revision="workspace.read.workspace?.revision" :session-generation="auth.generation"
-      @open-plan="openAnalysisResult" @open-job="openAnalysisJob" />
-    <template v-if="!frozenView">
-    <div class="maintenance-toolbar toolbar">
-      <!-- 资源恢复属于低频维护操作，沿用壳层权限与确认流程。 -->
-      <details
-        v-if="resourceReset && auth.can('resources.reset')"
-        class="resource-more"
-      >
-        <summary class="btn small">更多操作</summary>
-        <div class="resource-more-panel">
-          <button
-            class="btn"
-            :disabled="resourceReset.disabled.value"
-            @click="resourceReset.run()"
-            >恢复初始资源</button
-          >
-        </div>
-      </details>
+        <template v-if="!frozenView">
       <button
         v-if="fault.active.value"
         class="btn small"
@@ -191,7 +173,7 @@
         "
         >导出已保存资源</button
       >
-      <span class="muted">{{
+      <span v-if="fault.active.value || taskViewing || diagnosisMode || monitorMode || snapshotMode || editing" class="muted">{{
         fault.active.value
           ? '选择网络与场景 → 点选故障对象 → 配置并应用 → 保存场景 → 去诊断'
           : taskViewing
@@ -204,14 +186,36 @@
                   ? '干扰分析结果只读；分析输入与历史结果分别保留来源'
                   : editing
                     ? '点选位置后填写参数；草稿需统一保存'
-                    : '当前资源点位 · 业务结果为历史快照'
+                    : ''
       }}</span>
+      <!-- 资源恢复属于低频维护操作，沿用壳层权限与确认流程。 -->
+      <details
+        v-if="resourceReset && auth.can('resources.reset')"
+        class="resource-more"
+      >
+        <summary class="btn small">更多操作</summary>
+        <div class="resource-more-panel">
+          <button
+            class="btn"
+            :disabled="resourceReset.disabled.value"
+            @click="resourceReset.run()"
+            >恢复初始资源</button
+          >
+        </div>
+      </details>
+        </template>
+      </div>
     </div>
+    <GisFrozenPlanPanel v-if="frozenView" ref="frozenPanel" :services="frozenServices" :operations="frozenOperationServices"
+      :initial-tab="frozenInitialTab" :current-resource-revision="workspace.read.workspace?.revision" :session-generation="auth.generation"
+      @open-plan="openAnalysisResult" @open-job="openAnalysisJob" />
+    <template v-if="!frozenView">
+
     <div
       v-if="focusError || editor.error"
       class="edit-notice error"
       role="alert"
-      >{{ focusError || editor.error }}</div
+      >{{ uiVisibleText(focusError || editor.error) }}</div
     >
     <GisValidationPanel
       v-if="gis.validationIssues.length"
@@ -235,7 +239,7 @@
       v-if="!fault.active.value && editor.message && !resourceSaveFeedback"
       class="edit-notice"
       role="status"
-      >{{ editor.message }}</div
+      >{{ uiVisibleText(editor.message) }}</div
     >
     <div
       v-if="resourceFiltersActive && !fault.active.value"
@@ -264,7 +268,7 @@
       v-if="gis.sceneError"
       class="notice"
       role="alert"
-      >{{ gis.sceneError }}
+      >{{ uiVisibleText(gis.sceneError) }}
       <button
         class="text-link"
         :disabled="gis.sceneLoading"
@@ -276,7 +280,7 @@
       v-if="editor.error && !editing"
       class="notice"
       role="alert"
-      >{{ editor.error }}</p
+      >{{ uiVisibleText(editor.error) }}</p
     >
     <div
       v-if="deviceDisplay.hiddenSelection.value"
@@ -374,13 +378,13 @@
               <option
                 v-if="scene.draft && !scene.sources.plans.some((p) => p.id === scene.draft!.planId)"
                 :value="scene.draft.planId"
-                >历史网络 · {{ scene.draft.planId }}</option
+                >历史网络</option
               >
               <option
                 v-for="network in scene.sources.plans"
                 :key="network.id"
                 :value="network.id"
-                >{{ network.name }} · {{ network.id }}</option
+                >{{ network.name }} · {{ uiVisibleText(network.id) }}</option
               >
             </select></label
           >
@@ -432,7 +436,7 @@
           >
           <p v-if="fault.draft.value"
             ><strong>{{ fault.draft.value.name || '未命名场景' }}</strong
-            ><br />{{ scene.versionId || '尚未保存版本' }} ·
+            ><br />{{ uiVisibleText(scene.versionId || '尚未保存版本') }} ·
             {{ scene.dirty ? '未保存' : '已保存' }}</p
           >
           <p
@@ -546,24 +550,20 @@
                 :onChange="topologyActions.visible"
               />规划后链路</label
             >
-            <label
-              >拓扑透明度 {{ Math.round(topologyOpacity * 100) }}%
-              <input
-                type="range"
-                aria-label="拓扑透明度"
-                min="0"
-                max="1"
-                step="0.1"
-                :value="topologyOpacity"
+            <div class="topology-slider">
+              <span>拓扑透明度 {{ Math.round(topologyOpacity * 100) }}%</span>
+              <AppRangeSlider
+                label="拓扑透明度"
+                :model-value="topologyOpacity"
                 :disabled="!topologyAvailable"
-                :onInput="topologyActions.opacity"
+                :onUpdate:modelValue="topologyActions.opacity"
               />
-            </label>
+            </div>
             <p
               v-if="topologyReason"
               class="muted"
               role="status"
-              >{{ topologyReason }}</p
+              >{{ uiVisibleText(topologyReason) }}</p
             >
           </div>
           <label
@@ -619,7 +619,7 @@
             <p
               v-if="coverageError"
               role="alert"
-              >{{ coverageError
+              >{{ uiVisibleText(coverageError)
               }}<button
                 class="text-link"
                 @click="loadCoverage"
@@ -670,19 +670,19 @@
           <div
             v-if="diagnosisMode && !fault.active.value"
             class="snapshot-label"
-            >诊断冻结网络 · {{ diagnosis.display.value?.record.network.id ?? '暂无可用报告' }} ·
+            >诊断冻结网络 · {{ uiVisibleText(diagnosis.display.value?.record.network.id ?? '暂无可用报告') }} ·
             {{
-              diagnosis.display.value?.record.network.snapshotId ??
+              uiVisibleText(diagnosis.display.value?.record.network.snapshotId ??
               diagnosis.target.value.id ??
-              '无效目标'
+              '无效目标')
             }}
             ·
             {{
-              diagnosis.refreshing.value
+              uiVisibleText(diagnosis.refreshing.value
                 ? '来源正在重新核实'
                 : diagnosis.display.value
                   ? diagnosisLabel(diagnosis.display.value.record.source.state)
-                  : diagnosis.error.value || '正在读取完整报告'
+                  : diagnosis.error.value || '正在读取完整报告')
             }}</div
           >
           <div
@@ -727,7 +727,7 @@
             v-else-if="fault.active.value"
             class="empty-panel fault-empty"
             role="status"
-            >{{ fault.error.value || '正在准备故障场景，请选择可用网络。' }}</div
+            >{{ uiVisibleText(fault.error.value || '正在准备故障场景，请选择可用网络。') }}</div
           >
           <MapCanvas
             v-else
@@ -908,21 +908,21 @@
             v-if="fault.error.value || scene.error"
             class="notice error"
             role="alert"
-            >{{ fault.error.value || scene.error }}</p
+            >{{ uiVisibleText(fault.error.value || scene.error) }}</p
           >
           <p
             v-if="fault.sourceNotice.value"
             class="notice"
             role="status"
-            >{{ fault.sourceNotice.value }}</p
+            >{{ uiVisibleText(fault.sourceNotice.value) }}</p
           >
           <p
             v-if="fault.notice.value || scene.notice"
             class="notice"
             role="status"
-            >{{ fault.notice.value || scene.notice }}</p
+            >{{ uiVisibleText(fault.notice.value || scene.notice) }}</p
           >
-          <p>在地图连续点选节点或链路；选中节点后可选择所属设备，再配置故障。</p>
+          <p>点击站点查看所属设备，再选择需要标绘的设备。链路可在地图上直接选中。</p>
           <button
             class="btn primary small"
             :disabled="!fault.canEdit.value || fault.busy.value"
@@ -935,7 +935,7 @@
             :key="target.objectType + target.objectId"
             class="btn small fault-object"
             @click="fault.pick(target.objectType, target.objectId)"
-            >{{ diagnosisLabel(target.objectType) }} · {{ target.objectId }} ×</button
+            >{{ diagnosisLabel(target.objectType) }} · {{ uiVisibleText(target.objectId) }} ×</button
           >
           <template v-if="faultDeviceChoices.length">
             <h4>所选节点的设备</h4>
@@ -953,13 +953,14 @@
               >{{ device.id }}</button
             >
           </template>
+          <p v-else-if="faultSelectedNode">此站点在冻结方案中没有设备。</p>
           <h4>场景故障（{{ fault.draft.value?.faults.length ?? 0 }}）</h4>
           <button
             v-for="item in fault.draft.value?.faults ?? []"
             :key="item.objectType + item.objectId"
             class="btn small fault-object"
             @click="fault.locate(item.objectType, item.objectId)"
-            >{{ diagnosisLabel(item.objectType) }} · {{ item.objectId }}</button
+            >{{ diagnosisLabel(item.objectType) }} · {{ uiVisibleText(item.objectId) }}</button
           >
           <p
             v-if="scene.formDirty"
@@ -992,7 +993,7 @@
           <p
             v-if="task.referenceNotice"
             role="status"
-            >{{ task.referenceNotice }}</p
+            >{{ uiVisibleText(task.referenceNotice) }}</p
           >
           <button
             v-if="task.taskId"
@@ -1126,7 +1127,7 @@
       :editable="editor.canEdit && editing"
       :busy="editor.busy"
       :error="editor.error"
-      :message="editor.message"
+      :message="uiVisibleText(editor.message)"
       :issues="editor.issues"
       @ports="editor.form && (editor.form.fields.ports = JSON.stringify($event))"
       @close="editor.closeForm"
@@ -1198,6 +1199,8 @@
     :editable="httpConfiguration.editable && !configurationBlocked && !auth.blocked" disabled-reason="系统受理不代表真实设备下发；当前台账值不会自动修改。" @close="httpConfiguration = null" />
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
+import AppRangeSlider from "../components/AppRangeSlider.vue";
 import GisValidationPanel from '../components/GisValidationPanel.vue';
 import GisDiagnosisPanel from '../components/GisDiagnosisPanel.vue';
 import { useSituationDiagnosis } from '../composables/useSituationDiagnosis';
@@ -1242,6 +1245,9 @@ import { loadGisRestoreCandidate } from '../services/gis-device-restore';
 import type { RestoreProposal } from '../types/device-trace';
 import { previewService } from '../services';
 import { env } from '../config/env';
+import TerrainSceneSwitcher from '../components/TerrainSceneSwitcher.vue';
+
+const embeddedModule = inject('embeddedModule', false);
 import GisObjectInfoPanel from '../components/GisObjectInfoPanel.vue';
 import LinkDetailPanel from '../components/LinkDetailPanel.vue';
 import CandidateLinkPanel from '../components/CandidateLinkPanel.vue';
@@ -1995,14 +2001,15 @@ const visibleSource = computed(() => {
   if (frozenView.value) return '数据库冻结方案 · 独立历史来源';
   if (fault.active.value)
     return `故障标绘 · ${fault.network.value?.name ?? '网络未就绪'} · ${fault.draft.value?.name || '新场景'}`;
-  if (diagnosisMode.value) return `诊断 ${diagnosis.display.value?.record.id ?? '结果未提供'}`;
+  if (diagnosisMode.value) return `诊断 · ${diagnosis.display.value?.record.name ?? '结果未提供'}`;
   if (monitorMode.value)
-    return `监控网络 · ${monitor.network?.kind === 'DEMO' ? '参考网络' : (monitor.network?.taskId ?? '来源未提供')}`;
+    return `监控网络 · ${monitor.network?.kind === 'DEMO' ? '参考网络' : (monitor.network?.name ?? '来源未提供')}`;
   if (taskViewing.value)
     return task.selected
       ? `任务 ${task.selected.name} · ${task.selected.version} · 已保存资源`
       : '任务查看 · 尚未选择任务';
-  return `资源${editing.value && editor.draftDirty ? '草稿' : ''} · ${workspace.read.workspace?.revision ?? '版本未提供'}`;
+  if (editing.value && editor.draftDirty) return '资源草稿 · 有未保存修改';
+  return workspace.read.workspace ? '当前场景 · 已保存资源' : '资源尚未读取';
 });
 const sideTab = ref('资源树');
 const taskPreview = ref(false);
@@ -2641,12 +2648,8 @@ const topologyActions = computed(() => {
     visible: (event: Event) => {
       if (current()) links.value = (event.target as HTMLInputElement).checked;
     },
-    opacity: (event: Event) => {
-      if (!current()) return;
-      const raw = (event.target as HTMLInputElement).value;
-      if (!raw.trim()) return;
-      const value = Number(raw);
-      if (Number.isFinite(value) && value >= 0 && value <= 1) topologyOpacity.value = value;
+    opacity: (value: number) => {
+      if (current() && Number.isFinite(value) && value >= 0 && value <= 1) topologyOpacity.value = value;
     },
   };
 });
@@ -3446,10 +3449,7 @@ const { basemap: terrainBasemap, message: terrainMessage } = useTerrainBasemap(
   font-size: var(--font-secondary);
   pointer-events: none;
 }
-.topology-settings input[type='range'] {
-  min-width: 0;
-  flex: 1;
-}
+.topology-slider { width: 100%; }
 .snapshot-label {
   position: absolute;
   z-index: 3;
@@ -3470,10 +3470,13 @@ const { basemap: terrainBasemap, message: terrainMessage } = useTerrainBasemap(
 .maintenance-toolbar .muted {
   font-size: var(--font-secondary);
 }
-/* GIS 的入口靠左放置，菜单向右展开以免超出内容边界。 */
+/* Inline expansion keeps menu items inside the pane and out of map stacking contexts. */
 .resource-more-panel {
-  left: 0;
-  right: auto;
+  position: static;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  box-sizing: border-box;
 }
 .edit-notice {
   padding: 8px 12px;
@@ -3713,13 +3716,7 @@ const { basemap: terrainBasemap, message: terrainMessage } = useTerrainBasemap(
   flex-shrink: 0;
   accent-color: #45a7f8;
 }
-.layer-settings input[type='range'] {
-  width: 100%;
-  height: 18px;
-  margin: 0;
-  padding: 0;
-  accent-color: #45a7f8;
-}
+
 @media (max-width: 1450px) {
   .situation-left {
     flex-basis: 300px;
@@ -3764,4 +3761,10 @@ const { basemap: terrainBasemap, message: terrainMessage } = useTerrainBasemap(
   .resource-restore { grid-column: 1; }
   .detail-restore { grid-column: 2; justify-self: end; }
 }
+
+.situation-toolbar { align-items: center; }
+.workbench-actions { flex-wrap: wrap; gap: 6px; min-width: 0; }
+.workbench-actions .btn { white-space: nowrap; }
+.workbench-actions .muted { font-size: var(--font-caption); }
+
 </style>

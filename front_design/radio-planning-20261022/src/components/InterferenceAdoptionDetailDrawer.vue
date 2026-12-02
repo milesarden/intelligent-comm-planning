@@ -18,7 +18,7 @@
     </div>
     <p v-if="!readable" role="status">需要 GIS 态势和网络规划查看权限。</p>
     <p v-else-if="!taskId || !adoptionId" role="status">请选择采纳记录。</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="error" class="error" role="alert">{{ uiVisibleText(error) }}</p>
     <dl v-if="detail" class="adoption-fields">
       <template v-for="field in fields" :key="field.label">
         <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
@@ -27,6 +27,7 @@
   </AppDrawer>
 </template>
 <script setup lang="ts">
+import { uiVisibleText } from '../services/ui-copy';
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import AppDrawer from './AppDrawer.vue';
 import { useAuthStore } from '../stores/auth';
@@ -60,13 +61,12 @@ const fields = computed(() => {
   const source = row.source_state;
   // The persisted DTO exposes only the planning request ID, not the adoption write request ID.
   return [
-    ['采纳编号', row.adoption_id], ['任务编号', row.task_id],
     ['采纳请求号', null], ['规划请求号', row.planning_request_id],
     ['原分析编号', row.run_id], ['措施编号', row.measure_id], ['措施名称', measure?.title],
-    ['父方案编号', analysis?.plan_id], ['父方案版本', analysis?.plan_version],
-    ['子规划作业编号', row.planning_job_id], ['子规划状态', row.planning_state],
+    ['父方案版本', analysis?.plan_version],
+    ['子规划状态', row.planning_state],
     ['子规划进度', row.planning_progress == null ? null : `${row.planning_progress}%`],
-    ['子方案编号', row.result_plan_id], ['子方案状态', row.result_plan_state],
+    ['子方案状态', row.result_plan_state],
     ['结论', `${labels[row.state]} · ${row.state}`], ['失败信息', row.error],
     ['来源状态', source.state], ['来源说明', source.reasons.join('；')],
     ['来源摘要', row.source_hash], ['数据来源', row.data_origin],
