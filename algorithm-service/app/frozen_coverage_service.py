@@ -219,6 +219,8 @@ class FrozenCoverageService:
         self.fingerprint = fingerprint_provider or _default_fingerprint
         self.engine = engine or algorithm.compute_frozen_terrain_coverage
         self._lock = threading.RLock()
+        self._interference_lock = threading.Lock()
+        self._interference_job = None
         self._owner = None
         self._thread = None
         self._stop = threading.Event()
@@ -559,9 +561,9 @@ class FrozenCoverageService:
             result = self._cached(key)
         return self._cache_view(anchor, options, bandwidth_selection_id, selection_hash, result)
 
-    def _cache_view(self, anchor, options, selection_id, selection_hash, result, inherited=None):
+    def _cache_view(self, anchor, options, selection_id, selection_hash, result, inherited=None, *, include_samples=False):
         version = anchor["engine_version"]
-        if version in ("V01-5", "V01-6") and result is not None:
+        if version in ("V01-5", "V01-6") and result is not None and not include_samples:
             # 原生逐公里/逐格剖面留在已校验持久文件；GIS只需要显示面。
             # 不把重复的原始采样随每次读取发送到浏览器（全网可达近100MB）。
             for device in result["devices"]:
@@ -578,7 +580,7 @@ class FrozenCoverageService:
             view["inherited_from_plan_id"] = inherited
         return view
 
-    def latest_cache(self, plan_id, task_id, snapshot_id, *, engine_version=None, audit_context=None):
+    def latest_cache(self, plan_id, task_id, snapshot_id, *, engine_version=None, audit_context=None, include_samples=False):
         """只读恢复同一冻结来源的最近成功计算及其真实参数/带宽选择。"""
         version = ENGINE_VERSION if engine_version is None else engine_version
         if version not in ENGINE_VERSIONS:
@@ -612,7 +614,7 @@ class FrozenCoverageService:
         return self._cache_view(anchor, latest["parameters"] if latest else _parameters({}),
                                 latest.get("bandwidth_selection_id") if latest else None,
                                 latest.get("bandwidth_selection_hash") if latest else None,
-                                result, inherited)
+                                result, inherited, include_samples=include_samples)
 
     def get_job(self, job_id, *, plan_id, task_id, snapshot_id, actor_id, audit_context=None):
         with self._lock:

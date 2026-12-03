@@ -521,7 +521,7 @@ import type { CoverageDisplay, PlanningCoverage } from '../types/coverage';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
 import SituationCoverageLegend from './SituationCoverageLegend.vue';
 import AppRangeSlider from './AppRangeSlider.vue';
-import { frozenCoverageLayer, frozenCoverageDeviceLayer } from '../maps/frozen-coverage-layers';
+import { frozenCoverageLayer, frozenCoverageDeviceLayer, interferenceDifferenceLayer } from '../maps/frozen-coverage-layers';
 import { createGisDeviceStatusLayer, observeGisDeviceStatusRender, type GisDeviceStatusOverlay, type GisDeviceStatusRender } from '../maps/gis-device-status-layer';
 import type { DeviceCoverageOverlay } from '../types/device-coverage';
 import { createDeviceCoverageLayers } from '../maps/device-coverage-layers';
@@ -585,6 +585,7 @@ const props = withDefaults(
     deploymentConstraints?: DeploymentConstraintFrame | null;
     coverageDisplay?: CoverageDisplay;
     frozenCoverage?: FrozenCoverageOverlay | null;
+    frozenCoverageVisible?: boolean;
     mockCoverage?: PlanningCoverage;
     mockCoverageDisplay?: MockCoverageDisplay;
     deviceCoverageActive?: boolean;
@@ -669,6 +670,7 @@ const props = withDefaults(
     showNodes: true,
     showLinks: true,
     showCoverage: true,
+    frozenCoverageVisible: undefined,
     showCandidates: false,
     opacity: 0.8,
     collapsibleLegend: false,
@@ -1122,7 +1124,7 @@ let observer: ResizeObserver | undefined;
 let lastViewportKey = '';
 let resizeFrame: number | undefined;
 let lastSize = '';
-const coverageAnalysis = computed(() => !!props.frozenCoverage && (!props.frozenNetwork || props.showCoverage) && !fullScene.value);
+const coverageAnalysis = computed(() => !!props.frozenCoverage && (props.frozenCoverageVisible ?? (!props.frozenNetwork || props.showCoverage)) && !fullScene.value);
 const coverageVisible = computed(() => coverageAnalysis.value ||
   !!props.planningOverlay?.coverage && props.showCoverage ||
   !!props.mockCoverage && props.showCoverage ||
@@ -1133,6 +1135,7 @@ const cursorPower = ref<number | null>(null);
 let analysisLinks: VectorLayer[] = [];
 function applyCoverageDisplay() {
   frozenCoverageRender?.layer.setOpacity(coverageAlpha.value);
+  frozenCoverageRender?.difference?.setOpacity(coverageAlpha.value);
   for (const layer of analysisLinks) {
     const alpha = coverageVisible.value ? analysisLinksAlpha.value : (props.topologyOpacity ?? 1);
     layer.setOpacity(alpha);
@@ -1155,13 +1158,13 @@ function appendAnalysisNetwork(layers: import('ol/layer/Base').default[], networ
 watch([coverageAlpha, analysisLinksVisible, analysisLinksAlpha, coverageVisible, () => props.showLinks], applyCoverageDisplay);
 watch(() => props.frozenCoverage, () => { cursorPower.value = null; });
 let renderedCoverage: ReturnType<typeof coverageLayers> | null = null;
-let frozenCoverageRender:{value:FrozenCoverageOverlay;snapshot:string;planId?:string;layer:ReturnType<typeof frozenCoverageLayer>;deviceLayer:ReturnType<typeof frozenCoverageDeviceLayer>}|null=null;
-function clearFrozenCoverage(){for(const layer of frozenCoverageRender?[frozenCoverageRender.layer,frozenCoverageRender.deviceLayer]:[]){layer.getSource()?.dispose();layer.dispose();}frozenCoverageRender=null;}
+let frozenCoverageRender:{value:FrozenCoverageOverlay;snapshot:string;planId?:string;layer:ReturnType<typeof frozenCoverageLayer>;deviceLayer:ReturnType<typeof frozenCoverageDeviceLayer>;difference:ReturnType<typeof interferenceDifferenceLayer>}|null=null;
+function clearFrozenCoverage(){for(const layer of frozenCoverageRender?[frozenCoverageRender.layer,frozenCoverageRender.deviceLayer,frozenCoverageRender.difference]:[]){layer?.getSource()?.dispose();layer?.dispose();}frozenCoverageRender=null;}
 function updateFrozenCoverage(){
   const value=props.frozenCoverage,snapshot=props.frozenNetwork?.identity.snapshot_id??props.planningOverlay?.snapshotId,planId=props.frozenNetwork?.identity.plan_id;
   if(!value||!snapshot||fullScene.value){clearFrozenCoverage();return null;}
   if(!frozenCoverageRender||frozenCoverageRender.value!==value||frozenCoverageRender.snapshot!==snapshot||frozenCoverageRender.planId!==planId){
-    clearFrozenCoverage();frozenCoverageRender={value,snapshot,planId,layer:frozenCoverageLayer(value,snapshot,planId),deviceLayer:frozenCoverageDeviceLayer(value,snapshot,planId,props.readonlySituation)};
+    clearFrozenCoverage();frozenCoverageRender={value,snapshot,planId,layer:frozenCoverageLayer(value,snapshot,planId),deviceLayer:frozenCoverageDeviceLayer(value,snapshot,planId,props.readonlySituation),difference:interferenceDifferenceLayer(value)};
   }
   return frozenCoverageRender.layer;
 }
@@ -1403,7 +1406,10 @@ function paint() {
     updateLinkDisplay();
     roads.setVisible(props.showRoads);
     const layers: import('ol/layer/Base').default[] = [...(terrainLayer ? [terrainLayer] : []), roads];
-    if(frozenLayer&&frozenCoverageRender&&coverageAnalysis.value) layers.push(frozenLayer,frozenCoverageRender.deviceLayer);
+    if (frozenLayer && frozenCoverageRender && coverageAnalysis.value) {
+      layers.push(frozenLayer, frozenCoverageRender.deviceLayer);
+      if (frozenCoverageRender.difference) layers.push(frozenCoverageRender.difference);
+    }
     if (!frozenLayer && props.planningOverlay?.coverage && props.showCoverage) {
       const url = coverageImage.url.value;
       if (
@@ -2142,7 +2148,7 @@ watch(() => [props.opacity, props.gisResultLayers, props.deviceCoverages.map(row
   refreshLayerVisibility, { deep: true });
 // 显示偏好只更新已有图层，保留图片源与当前业务快照。
 // 冻结覆盖是不可变大快照，不加入旧深监听，避免遍历每个原生采样点。
-watch(()=>props.frozenCoverage,paint);
+watch(() => [props.frozenCoverage, props.frozenCoverageVisible], paint);
 watch(devicePointFrame, (frame, previous) => {
   if (!!frame !== !!previous) paint();
   else devicePoints.update(frame);

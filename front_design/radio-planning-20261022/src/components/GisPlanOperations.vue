@@ -180,7 +180,9 @@
           :stations="[]"
           resource-read
           gis-surface
-          :frozen-network="analysis.mapProjection ? null : network"
+          :frozen-network="network"
+          :frozen-coverage="affectedCoverageOverlay"
+          :frozen-coverage-visible="affectedCoverageVisible"
           :interference-projection="analysis.mapProjection"
           :terrain-basemap="interferenceTerrain"
           :map-caption="interferenceTerrain ? '冻结 DEM 地形' : '未提供该分析来源的可核验地形'"
@@ -207,6 +209,20 @@
           >SNR {{ selectedImpact.snr_before_db }} dB / SINR {{ selectedImpact.sinr_after_db }} dB ·
           {{ uiCode(selectedImpact.level) }}</p
         >
+        <section v-if="analysis.selected?.state === 'SUCCESS'" class="muted" aria-label="设备覆盖影响">
+          <h4>设备覆盖影响</h4>
+          <template v-if="affectedCoverageBase && analysis.selected.source">
+            <label>覆盖设备<select v-model="affectedCoverageDevice">
+              <option v-for="row in affectedCoverageDevices" :key="row.device_id" :value="row.device_id">
+                {{ row.device_id }} · {{ row.node_id }}{{ affectedStationIds.has(row.node_id) ? ' · 受扰站点' : '' }}
+              </option>
+            </select></label>
+            <label><input v-model="affectedCoverageVisible" type="checkbox" />显示设备覆盖</label>
+            <InterferenceCoverageControls :base="affectedCoverageBase" :reference-scene="analysis.selected.source"
+              @overlay="affectedCoverage = $event" />
+          </template>
+          <p v-else>此方案暂无已计算的基准覆盖。请先在网络规划的覆盖面板生成冻结覆盖。</p>
+        </section>
         <InterferenceAnalysisPanel
           :source-editable="false"
           :task-context="taskContext"
@@ -241,6 +257,8 @@ import { uiVisibleText, uiCode } from '../services/ui-copy';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import MapCanvas from './MapCanvas.vue';
 import InterferenceAnalysisPanel from './InterferenceAnalysisPanel.vue';
+import InterferenceCoverageControls from './InterferenceCoverageControls.vue';
+import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
 import InterferenceHistoryDrawer from './InterferenceHistoryDrawer.vue';
 import InterferenceMeasureDrawer from './InterferenceMeasureDrawer.vue';
 import InterferenceAdoptionDetailDrawer from './InterferenceAdoptionDetailDrawer.vue';
@@ -274,6 +292,7 @@ const props = defineProps<{
   selectedLinkId?: string;
   planVersion?: string;
   terrainBasemap?: TerrainBasemap | null;
+  baselineCoverage?: FrozenCoverageOverlay | null;
   initialTab?: 'devices' | 'interference';
 }>();
 const emit = defineEmits<{
@@ -301,6 +320,29 @@ const analysis = useInterferenceStore(),
   analysisNode = ref(''),
   analysisLink = ref(''),
   analysisSource = ref('');
+const affectedCoverage = ref<FrozenCoverageOverlay | null>(null);
+const affectedCoverageVisible = ref(true);
+const affectedCoverageDevice = ref('');
+const affectedStationIds = computed(() => new Set(
+  analysis.selected?.result?.affected_nodes.map(row => String(row.node_id)) ?? []));
+const affectedCoverageDevices = computed(() => (props.baselineCoverage?.result.devices ?? [])
+  .filter(row => row.status === 'COMPLETE')
+  .sort((a, b) => Number(affectedStationIds.value.has(b.node_id)) - Number(affectedStationIds.value.has(a.node_id))));
+watch([affectedCoverageDevices, analysisNode], ([devices, node]) => {
+  const target = devices.find(row => row.node_id === node);
+  if (target || !devices.some(row => row.device_id === affectedCoverageDevice.value)) {
+    affectedCoverageDevice.value = target?.device_id ?? devices[0]?.device_id ?? '';
+  }
+}, { immediate: true });
+const affectedCoverageBase = computed(() => {
+  const base = props.baselineCoverage, run = analysis.selected;
+  return base && run?.state === 'SUCCESS' && run.plan_id === base.anchor.plan_id
+    && run.resource_revision === base.anchor.resource_revision && affectedCoverageDevice.value
+    ? { ...base, deviceId: affectedCoverageDevice.value } : null;
+});
+const affectedCoverageOverlay = computed(() => analysis.mapProjection?.phase !== 'PREVIEW'
+  && affectedCoverage.value?.deviceId === affectedCoverageBase.value?.deviceId ? affectedCoverage.value : null);
+watch(() => analysis.selected?.run_id, () => { affectedCoverage.value = null; });
 const analysisAreaVisible = ref(true),
   analysisAreaOpacity = ref(0.8),
   analysisLinksVisible = ref(true),

@@ -60,7 +60,18 @@ export interface FrozenCoverageJob extends FrozenCoverageSelectionBinding {
   error:{code:string|number;message:string}|null;created_at:string;updated_at:string;finished_at:string|null;
 }
 export type FrozenCoverageDisplay='strength'|'field'|'boundary';
-export interface FrozenCoverageOverlay { anchor:FrozenCoverageAnchor;result:FrozenCoverageResult;deviceId:string;bandwidthSelection?:FrozenCoverageSelectionRef;display?:FrozenCoverageDisplay }
+export interface InterferenceCoverageResult {
+  status: 'COMPLETE' | 'SKIPPED' | 'UNAVAILABLE';
+  reasons: string[];
+  provenance: { anchor: FrozenCoverageAnchor; device_id: string; label: string;
+    mode: 'FROZEN_PLAN' | 'SCENE'; scene_version_id?: string; scene_snapshot_hash?: string;
+    parameters: FrozenCoverageParameters; bandwidth_selection_hash: string | null };
+  computations: { freq_khz: number; before_area_km2: number; after_area_km2: number;
+    suppressed_area_km2: number; coverage_retention_pct: number | null; dominant_interference_name: string | null;
+    effective: FrozenCoverageFeature[]; suppressed: FrozenCoverageFeature[] }[];
+}
+export interface InterferenceCoverageCache { state: 'HIT' | 'MISS' | 'STALE' | 'RUNNING' | 'FAILED' | 'CANCELLED'; reason: string; result: InterferenceCoverageResult | null }
+export interface FrozenCoverageOverlay { interference?: { label: string; compare: boolean; before: FrozenCoverageFeature[]; loss: FrozenCoverageFeature[] }; anchor:FrozenCoverageAnchor;result:FrozenCoverageResult;deviceId:string;bandwidthSelection?:FrozenCoverageSelectionRef;display?:FrozenCoverageDisplay }
 export interface FrozenCoverageClient {
   getLatestCache?(query:FrozenCoverageQuery,signal?:AbortSignal):Promise<FrozenCoverageCache>;
   getBandwidthOptions(query:FrozenCoverageQuery,signal?:AbortSignal):Promise<FrozenCoverageBandwidthOptions>;

@@ -10,7 +10,7 @@
       readonly-situation
       :frozen-network="frame.network"
       :terrain-basemap="frame.basemap"
-      :frozen-coverage="model.coverage"
+      :frozen-coverage="interferenceOverlay ?? model.coverage"
       :interferences="model.interferences"
       :hover-preview="hoverContext"
       :show-coverage="model.showCoverage"
@@ -76,6 +76,8 @@
           <button type="button" class="btn small" @click="model.retryExampleCoverage">重试读取覆盖</button>
         </p>
         <p v-if="frame.coverage?.inherited_from_plan_id" class="source-note">覆盖已从同一冻结快照的候选作业承接。</p>
+        <InterferenceCoverageControls v-if="!frame.example" :base="model.coverage" read-only @overlay="interferenceOverlay = $event" />
+        <p v-if="model.showCoverage && model.coverage" class="source-note">{{ interferenceOverlay?.interference ? '已计入干扰：' + interferenceOverlay.interference.label : '无干扰基准覆盖' }}</p>
         <p v-if="selectedCoverageReason" class="source-note" role="status">{{ uiVisibleText(selectedCoverageReason) }}</p>
         <details v-if="!coverageDevices.length && !model.exampleCoverageBusy" class="source-note"><summary>暂无覆盖 · 查看计算方法</summary><p>
           {{ frame.example ? '当前内置示例暂无覆盖。可在主系统进入「网络规划」，为已保存方案计算设备覆盖。'
@@ -130,6 +132,8 @@ import { uiVisibleText } from '../services/ui-copy';
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
 import Select from 'primevue/select';
 import MapCanvas from '../components/MapCanvas.vue';
+import InterferenceCoverageControls from '../components/InterferenceCoverageControls.vue';
+import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
 import PlainTerrainMap from '../components/PlainTerrainMap.vue';
 import { useGisSituation } from '../composables/useGisSituation';
 import { env } from '../config/env';
@@ -139,6 +143,7 @@ const embeddedControlsTarget = ref<HTMLElement | null>(null);
 const controlsTarget = computed(() => embeddedModule ? embeddedControlsTarget.value : menuTarget.value);
 const model = reactive(useGisSituation());
 const map = ref<InstanceType<typeof MapCanvas>>();
+const interferenceOverlay = ref<FrozenCoverageOverlay | null>(null);
 const terrainScene = ref<'hills' | 'plain'>('hills');
 const plainWorkspace = env.plainTerrain;
 function openTerrainScene(scene: string) {

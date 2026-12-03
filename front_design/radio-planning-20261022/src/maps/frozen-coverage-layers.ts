@@ -64,6 +64,19 @@ export function frozenCoverageDeviceLayer(overlay:FrozenCoverageOverlay,snapshot
     declutter:readonlySituation?GIS_SITUATION_LABELS.group:undefined});
 }
 
+export function interferenceDifferenceLayer(overlay: FrozenCoverageOverlay) {
+  const difference = overlay.interference;
+  if (!difference?.compare) return null;
+  const features = [...coverageOutline(difference.before), ...difference.loss];
+  if (!features.length) return null;
+  const border = new Style({ stroke: new Stroke({ color: '#e9e1f5', width: 2.2, lineDash: [5, 5] }) });
+  const loss = new Style({ fill: new Fill({ color: '#bf359d66' }), stroke: new Stroke({ color: '#9c1f7d', width: 0.7 }) });
+  const source = new VectorSource({ features: new GeoJSON().readFeatures({ type: 'FeatureCollection', features },
+    { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' }) });
+  return new VectorLayer({ source, zIndex: 26,
+    style: feature => feature.getGeometry()?.getType() === 'LineString' ? border : loss });
+}
+
 export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:string,planId?:string) {
   const modern=['V01-5','V01-6'].includes(overlay.anchor.engine_version),local=overlay.anchor.engine_version==='V01-6';
   const device=selectedCoverageDevice(overlay,snapshotId,planId),provenance=overlay.result.provenance;

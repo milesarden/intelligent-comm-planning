@@ -1,6 +1,8 @@
 <template>
   <section v-if="legend" class="situation-coverage-legend" aria-label="当前设备覆盖图例">
     <strong>设备 {{ legend.deviceId }} · {{ legend.display === 'field' && legend.powerRange ? '覆盖场强（dBm）' : '预测覆盖' }}</strong>
+    <p>{{ overlay?.interference ? '计入干扰：' + overlay.interference.label : '无干扰基准覆盖' }}</p>
+    <p v-if="overlay?.interference?.compare">虚线为基准边界 · 紫红区域为干扰压制失效区</p>
     <p v-if="!legend.cells">当前设备没有可显示的达标覆盖格面。</p>
     <template v-else-if="legend.display === 'field'">
       <template v-if="legend.powerRange">

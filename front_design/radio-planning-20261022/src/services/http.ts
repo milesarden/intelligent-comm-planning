@@ -25,6 +25,8 @@ import { createLocalIdentityHttp } from './local-identity-http';
 import { createResourceResetHttp } from './resource-reset-http';
 import { createRuntimeParametersHttp, decodeRuntimeParameters } from './runtime-parameters-http';
 import { createFrozenCoverageHttp } from './frozen-coverage-http';
+import type { FrozenCoverageOverlay, InterferenceCoverageCache } from '../types/frozen-coverage';
+import type { InterferenceSceneSummary } from '../types/interference-scene';
 import { createGisTaskHttp } from './gis-task-http';
 
 // 保留既有导出路径；认证、传输与页面会话分别维护，不在入口堆叠实现。
@@ -46,6 +48,32 @@ export const switchIntegrationIdentity = (accountId: string) => authentication.s
 export const collaborationHttp = Object.freeze({
   runtimeParameters: createRuntimeParametersHttp(authentication.authenticatedRequest),
   frozenCoverage: createFrozenCoverageHttp(authentication.authenticatedRequest),
+  async interferenceCoverage(base: FrozenCoverageOverlay, mode: 'FROZEN_PLAN' | 'SCENE',
+      scene: InterferenceSceneSummary | undefined, method: 'GET' | 'POST' | 'DELETE', signal: AbortSignal) {
+    const { anchor, deviceId } = base;
+    const body = { task_id: anchor.task_id, snapshot_id: anchor.snapshot_id, context: 'gis',
+      device_id: deviceId, interference_mode: mode, ...(scene ? { scene_id: scene.sceneId,
+        scene_version_id: scene.versionId, scene_snapshot_hash: scene.snapshotHash } : {}) };
+    const url = '/planning-coverages/' + encodeURIComponent(anchor.plan_id) + '/interference-overlay';
+    const value = await authentication.authenticatedRequest<InterferenceCoverageCache>(
+      method === 'GET' ? url + '?' + new URLSearchParams(body) : url,
+      method === 'GET' ? { signal } : { method, body: JSON.stringify(body), signal });
+    if (!value || !['HIT', 'MISS', 'STALE', 'RUNNING', 'FAILED', 'CANCELLED'].includes(value.state)
+      || (value.state === 'HIT') !== !!value.result || typeof value.reason !== 'string') {
+      throw new Error('受扰覆盖响应无效');
+    }
+    const scope = value.result?.provenance;
+    if (scope && (scope.anchor.plan_id !== anchor.plan_id || scope.anchor.task_id !== anchor.task_id
+        || scope.anchor.snapshot_id !== anchor.snapshot_id || scope.anchor.resource_revision !== anchor.resource_revision
+        || scope.device_id !== deviceId || scope.mode !== mode || scope.scene_version_id !== scene?.versionId
+        || scope.scene_snapshot_hash !== scene?.snapshotHash
+        || scope.bandwidth_selection_hash !== (base.bandwidthSelection?.selectionHash ?? null)
+        || Object.entries(base.result.provenance.parameters).some(([key, val]) =>
+          scope.parameters[key as keyof typeof scope.parameters] !== val))) {
+      throw new Error('受扰覆盖结果与当前方案或场景不一致');
+    }
+    return value;
+  },
   gisPlans: createGisPlanHttp(authentication.authenticatedRequest),
   gisTasks: createGisTaskHttp(authentication.authenticatedRequest),
   interferenceScenes: createInterferenceSceneHttp(authentication.authenticatedRequest),

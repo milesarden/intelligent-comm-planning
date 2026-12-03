@@ -69,6 +69,15 @@ class _Latest(_BandwidthRead):
     engine_version: Literal["V01-1", "V01-2", "V01-3", "V01-4", "V01-5", "V01-6"] | None = None
 
 
+class _InterferenceOverlay(_Anchor):
+    context: Literal["planning", "gis"] = "gis"
+    device_id: str = Field(min_length=1, max_length=160)
+    interference_mode: Literal["FROZEN_PLAN", "SCENE"]
+    scene_id: str | None = Field(None, min_length=1, max_length=160)
+    scene_version_id: str | None = Field(None, min_length=1, max_length=160)
+    scene_snapshot_hash: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+
+
 class _Job(_Anchor):
     plan_id: str
     context: Literal["planning", "gis"] = "planning"
@@ -141,13 +150,13 @@ def create_frozen_coverage_router(authorize):
                 if raw:
                     raise _RequestError("读请求不接受正文")
                 parsed = model.model_validate(_pairs(request.query_params.multi_items()))
-                if parsed.context == "gis":
-                    current = authorize(request, "situation.view", writing=False)
-                    if not isinstance(current, dict) or "situation.view" not in current.get("permissions", []):
-                        raise CoverageServiceError("GIS覆盖读取缺少权限", 1103, 403)
-                    if (current.get("account_id"), current.get("session_id")) != (actor["account_id"], actor.get("session_id")):
-                        raise CoverageServiceError("GIS覆盖读取身份或会话已变化", 1106, 409)
-                    permissions.append("situation.view")
+            if (not writing and parsed.context == "gis") or (model is _InterferenceOverlay and parsed.context == "gis"):
+                current = authorize(request, "situation.view", writing=writing)
+                if not isinstance(current, dict) or "situation.view" not in current.get("permissions", []):
+                    raise CoverageServiceError("GIS覆盖操作缺少权限", 1103, 403)
+                if (current.get("account_id"), current.get("session_id")) != (actor["account_id"], actor.get("session_id")):
+                    raise CoverageServiceError("GIS覆盖身份或会话已变化", 1106, 409)
+                permissions.append("situation.view")
             service = getattr(request.app.state, "frozen_coverage", None)
             if service is None:
                 raise CoverageServiceError("冻结覆盖服务未装配", 5003, 503)
@@ -203,6 +212,14 @@ def create_frozen_coverage_router(authorize):
     async def latest_cache(plan_id: str, request: Request):
         return await call(request, _Latest, lambda service, query, actor, context: service.latest_cache(
             _id(plan_id), query.task_id, query.snapshot_id, engine_version=query.engine_version, audit_context=context))
+
+    @router.api_route("/{plan_id}/interference-overlay", methods=["GET", "POST", "DELETE"])
+    async def interference_overlay(plan_id: str, request: Request):
+        from .interference_coverage_service import overlay
+
+        return await call(request, _InterferenceOverlay, lambda service, query, actor, context:
+            overlay(service, _id(plan_id), query, operation=request.method, actor_id=actor, audit_context=context),
+            writing=request.method != "GET")
 
     @router.get("/{plan_id}/bandwidth-options")
     async def bandwidth_options(plan_id: str, request: Request):
