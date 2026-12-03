@@ -28,7 +28,8 @@
     <p v-if="legend.display !== 'boundary' && legend.hasDiffraction" class="terrain-legend">
       <span v-if="legend.hasSight">含视距格面</span><span>含地形遮挡后仍可达的格面</span>
     </p>
-    <p>未计入同频干扰，存在同频干扰时实际覆盖可能缩小。</p>
+    <p v-if="!overlay?.interference">此为基准覆盖，未计入干扰源；存在同频干扰时实际覆盖可能缩小。</p>
+    <p v-else>受扰结果按干扰源与设备的频率重叠、方向图和传播损耗预测，参数中的假设值待确认。</p>
     <p v-if="legend.hf">短波结果采用典型电离层参数，大气噪声未计入，地波模型待核验。</p>
     <p v-if="deviceFrequencySources">{{ deviceFrequencySources }}</p>
     <p v-if="legend.local">格面分辨率 {{ legend.resolutionM }} m · 算法预测，非实测</p>

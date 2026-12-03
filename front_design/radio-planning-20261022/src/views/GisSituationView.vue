@@ -11,7 +11,7 @@
       :frozen-network="frame.network"
       :terrain-basemap="frame.basemap"
       :frozen-coverage="activeCoverage"
-      :comparison-coverage="model.comparisonCoverage"
+      :comparison-coverage="comparisonCoverage"
       :interferences="displayedInterferences"
       :selected-id="selectedNodeId"
       @select-frozen-node="selectedNodeId = $event"
@@ -141,7 +141,9 @@
           <button type="button" class="btn small" @click="model.retryExampleCoverage">重试读取覆盖</button>
         </p>
         <p v-if="frame.coverage?.inherited_from_plan_id" class="source-note">覆盖已从同一冻结快照的候选作业承接。</p>
-        <InterferenceCoverageControls v-if="!frame.example" :base="model.coverage" read-only @overlay="interferenceOverlay = $event" />
+        <!-- 已保存方案的冻结覆盖默认计入方案冻结干扰源，直接切换三种覆盖视图。 -->
+        <CoverageInterferenceView v-if="!frame.example && model.coverage" v-model="coverageView"
+          :cache="frame.coverage" :device-id="model.selectedDeviceId" />
         <p v-if="model.showCoverage && model.coverage" class="source-note">{{ activeCoverage?.interference ? '已计入干扰：' + activeCoverage.interference.label : '无干扰基准覆盖' }}</p>
         <p v-if="selectedCoverageReason" class="source-note" role="status">{{ uiVisibleText(selectedCoverageReason) }}</p>
         <details v-if="!coverageDevices.length && !model.exampleCoverageBusy" class="source-note"><summary>暂无覆盖 · 查看计算方法</summary><p>
@@ -197,8 +199,9 @@ import { uiVisibleText } from '../services/ui-copy';
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch, type Ref } from 'vue';
 import Select from 'primevue/select';
 import MapCanvas from '../components/MapCanvas.vue';
-import InterferenceCoverageControls from '../components/InterferenceCoverageControls.vue';
-import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
+import CoverageInterferenceView from '../components/CoverageInterferenceView.vue';
+import { applyComparisonView, applyCoverageView } from '../services/coverage-interference';
+import type { CoverageInterferenceView as CoverageView, FrozenCoverageOverlay } from '../types/frozen-coverage';
 import PlainTerrainMap from '../components/PlainTerrainMap.vue';
 import { comparisonColors, useGisSituation } from '../composables/useGisSituation';
 import hillsDemo from '../config/gis-example-interference-hills.json';
@@ -212,7 +215,8 @@ const embeddedControlsTarget = ref<HTMLElement | null>(null);
 const controlsTarget = computed(() => embeddedModule ? embeddedControlsTarget.value : menuTarget.value);
 const model = reactive(useGisSituation());
 const map = ref<InstanceType<typeof MapCanvas>>();
-const interferenceOverlay = ref<FrozenCoverageOverlay | null>(null);
+// 已保存方案默认显示计入方案冻结干扰源后的有效覆盖；切换设备时保留所选视图。
+const coverageView = ref<CoverageView>('effective');
 const terrainScene = ref<'hills' | 'plain'>('hills');
 const plainWorkspace = env.plainTerrain;
 function openTerrainScene(scene: string) {
@@ -278,7 +282,9 @@ const exampleDemoOverlay = computed<FrozenCoverageOverlay | null>(() => {
     interference: { label: demo.source.name, compare: demoMode.value === 'difference', before, loss } };
 });
 const activeCoverage = computed(() => frame.value.example ? exampleDemoOverlay.value ?? model.coverage
-  : interferenceOverlay.value ?? model.coverage);
+  : applyCoverageView(model.coverage, frame.value.coverage?.interference, coverageView.value));
+const comparisonCoverage = computed<FrozenCoverageOverlay[]>(() => frame.value.example ? model.comparisonCoverage
+  : model.comparisonCoverage.map(row => applyComparisonView(row, frame.value.coverage?.interference, coverageView.value)));
 const displayedInterferences = computed<InterferenceSource[]>(() => {
   if (!exampleDemoOverlay.value) return model.interferences;
   const item = demo.source;

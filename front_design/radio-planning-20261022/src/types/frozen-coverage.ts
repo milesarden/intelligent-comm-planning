@@ -53,7 +53,21 @@ export interface FrozenCoverageResult {
     parameters:FrozenCoverageParameters;dem_bbox:[number,number,number,number];units:{margin_db:'dB';frequency:'kHz';ring_radius:'m';field_strength?:'dBuV/m'};limitations:string[];
     field_strength?:{kind:'PREDICTED_FIELD_STRENGTH';unit:'dBuV/m';receiver_gain_dbi:0;conversion:string;grading_basis:'RECEIVER_THRESHOLD_MARGIN';medium_margin_db:10;strong_margin_db:20;grading_note:string;hf_geometry:string;vuhf_geometry:string}};
 }
-export interface FrozenCoverageCache extends FrozenCoverageSelectionBinding { inherited_from_plan_id?: string; state:'HIT'|'MISS'|'STALE';cache_key:string;anchor:FrozenCoverageAnchor;parameters:FrozenCoverageParameters;result:FrozenCoverageResult|null;reason:string }
+// V6冻结覆盖默认计入方案冻结干扰源（与网络规划同源）；cells只列基准达标格：[gx, gy, 受扰后余量dB, 是否被压制]。
+export type DefaultInterferenceState='COMPLETE'|'PARTIAL'|'NO_SOURCES'|'FAILED'|'MISSING';
+export interface DefaultInterferenceComputation {
+  freq_khz:number;before_area_km2:number;after_area_km2:number;suppressed_area_km2:number;coverage_retention_pct:number|null;
+  dominant_interference_id:string|null;dominant_interference_name:string|null;cells:[number,number,number,boolean][];
+}
+export interface DefaultInterferenceDevice {
+  device_id:string;status:'AFFECTED'|'UNAFFECTED'|'LIMIT'|'FAILED';reason:string;computations:DefaultInterferenceComputation[];
+}
+export interface DefaultInterference {
+  state:DefaultInterferenceState;reason:string;version:'INTERFERENCE-DEFAULT-1';
+  sources:{interference_id:string;name:string}[];devices:DefaultInterferenceDevice[];
+}
+export type CoverageInterferenceView='effective'|'difference'|'baseline';
+export interface FrozenCoverageCache extends FrozenCoverageSelectionBinding { inherited_from_plan_id?: string; interference?: DefaultInterference; state:'HIT'|'MISS'|'STALE';cache_key:string;anchor:FrozenCoverageAnchor;parameters:FrozenCoverageParameters;result:FrozenCoverageResult|null;reason:string }
 export interface FrozenCoverageJob extends FrozenCoverageSelectionBinding {
   job_id:string;request_id:string;state:'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'CANCELLED'|'INTERRUPTED';
   progress:number;stage:string;anchor:FrozenCoverageAnchor;cache_key:string;parameters:FrozenCoverageParameters;from_cache:boolean;cancel_requested:boolean;

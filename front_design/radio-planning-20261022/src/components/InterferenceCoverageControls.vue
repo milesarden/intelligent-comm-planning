@@ -3,8 +3,8 @@
     <p v-if="referenceScene">当前分析场景 {{ referenceScene.name }} · V{{ referenceScene.versionNo }}</p>
     <label v-else>干扰环境叠加
       <select v-model="source" :disabled="busy">
-        <option value="NONE">不计入干扰（基准覆盖）</option>
-        <option value="FROZEN_PLAN">冻结方案的生效干扰源</option>
+        <option value="NONE">不叠加场景（使用冻结覆盖的默认结果）</option>
+        <!-- 方案冻结干扰源已默认计入冻结覆盖；此处只做已保存干扰场景的单独分析。 -->
         <option value="SCENE">已保存干扰场景</option>
       </select>
     </label>

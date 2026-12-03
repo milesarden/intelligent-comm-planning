@@ -129,7 +129,7 @@
             :frozen-network="model.network"
             :frozen-device-status="deviceStatus"
             :planning-overlay="coverageOverlay"
-            :frozen-coverage="interferenceOverlay ?? frozenCoverage"
+            :frozen-coverage="viewedCoverage"
             :show-coverage="showCoverage"
             :coverage-display="coverageDisplay"
             :terrain-basemap="basemap"
@@ -158,7 +158,7 @@
             <select v-else v-model="coverageDisplay" class="input" aria-label="覆盖显示方式" :disabled="!model.surface?.coverage">
               <option value="auto">自动</option><option value="raster">历史栅格</option><option value="contour">覆盖轮廓</option>
             </select>
-            <InterferenceCoverageControls :base="frozenCoverage" @overlay="interferenceOverlay = $event" />
+            <CoverageInterferenceView v-if="coverageCache?.result" v-model="coverageView" :cache="coverageCache" :device-id="coverageDevice" />
             <p v-if="coverageNotice" role="status">{{ coverageNotice }}</p>
             <span v-if="model.surface?.coverage_notice" class="muted">{{ uiVisibleText(model.surface.coverage_notice) }}</span>
           </div>
@@ -272,7 +272,9 @@ import type { ApiPlan } from '../types/planning-api';
 import type { CoverageDisplay } from '../types/coverage';
 import type { GisPlanOperationServices } from '../types/gis-plan';
 import type { PlanningPlanSummary } from '../types/planning-api';
-import InterferenceCoverageControls from './InterferenceCoverageControls.vue';
+import CoverageInterferenceView from './CoverageInterferenceView.vue';
+import { applyCoverageView } from '../services/coverage-interference';
+import type { CoverageInterferenceView as CoverageView } from '../types/frozen-coverage';
 import { gisDeviceStatusKey, type GisDeviceStatusOverlay, type GisDeviceStatusRender } from '../maps/gis-device-status-layer';
 const props = defineProps<{ services: GisFrozenPlanServices; sessionGeneration: number; operations?: GisPlanOperationServices; currentResourceRevision?: string; initialTab?: 'devices' | 'interference' }>();
 const emit = defineEmits<{ openPlan: [value: { taskId: string; planId: string }]; openJob: [value: { taskId: string; jobId: string }] }>();
@@ -298,7 +300,8 @@ const showCoverage = ref(true), coverageDisplay = ref<CoverageDisplay>('auto');
 // GIS 仅显示已有冻结覆盖；配置与计算保留在规划页，栅格沿用既有安全下载。
 const coverageOverlay = computed(() => model.surface?.coverage ? { nodes: [], coverage: model.surface.coverage, snapshotId: model.surface.identity.snapshot_id } : null);
 const coverageCache = shallowRef<FrozenCoverageCache | null>(null);
-const interferenceOverlay = shallowRef<FrozenCoverageOverlay | null>(null);
+// 冻结覆盖默认计入方案冻结干扰源；默认显示干扰后有效覆盖，切换设备时保留所选视图。
+const coverageView = ref<CoverageView>('effective');
 const coverageDevice = ref('');
 const frozenDisplay = ref<FrozenCoverageDisplay>('field');
 const coverageNotice = ref('');
@@ -310,6 +313,7 @@ const frozenCoverage = computed<FrozenCoverageOverlay | null>(() => {
   return { anchor: cache.anchor, result: cache.result, deviceId: coverageDevice.value, display: frozenDisplay.value,
     ...(id && hash ? { bandwidthSelection: { selectionId: id, selectionHash: hash } } : {}) };
 });
+const viewedCoverage = computed(() => applyCoverageView(frozenCoverage.value, coverageCache.value?.interference, coverageView.value));
 watch(() => [model.network?.identity, props.sessionGeneration] as const, async ([identity], _old, onCleanup) => {
   coverageCache.value = null;
   coverageDevice.value = '';

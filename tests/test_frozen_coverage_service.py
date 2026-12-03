@@ -92,6 +92,69 @@ def test_real_small_dem_compute_cache_and_read_only_restart(context):
     assert before == {p.name: p.stat().st_mtime_ns for p in service.root.iterdir()}
 
 
+# 构造同频干扰源（与D1/D3的150 MHz链路同频，与D2的160 MHz频谱隔离），不作为实测资料。
+JAMMER = {"interference_id": "IF-U1", "name": "单元干扰源", "lon": "114.0005", "lat": "37.0005", "elevation_m": "",
+          "antenna_height_m": "10", "center_freq_khz": "150000", "bandwidth_khz": "25", "tx_power_dbm": "40",
+          "antenna_gain_dbi": "0", "interference_type": "NARROWBAND", "pattern_type": "OMNI", "azimuth_deg": "",
+          "duty_cycle": "1", "active": "true"}
+
+
+def test_compute_includes_frozen_plan_interference_and_backfills_missing_result(context):
+    context.source["tables"]["interference_source.csv"] = [dict(JAMMER)]
+    calls = []
+
+    def calculate(*args, **kwargs):
+        calls.append(True)
+        return algorithm.compute_frozen_terrain_coverage(*args, **kwargs)
+
+    service = context.make(engine=calculate)
+    service.start()
+    job, status = service.submit("P1", BODY, ACTOR)
+    assert status == 202
+    assert terminal(service, job["job_id"], timeout=60)["state"] == "SUCCESS"
+    cached = service.cache("P1", "T1", "SNP-PL-UNIT", SMALL)
+    interference = cached["interference"]
+    assert interference["state"] == "COMPLETE" and interference["reason"] == ""
+    assert interference["sources"] == [{"interference_id": "IF-U1", "name": "单元干扰源"}]
+    statuses = {row["device_id"]: row["status"] for row in interference["devices"]}
+    assert statuses == {"D1": "AFFECTED", "D2": "UNAFFECTED", "D3": "AFFECTED"}
+    covered = {(f["properties"]["gx"], f["properties"]["gy"])
+               for f in cached["result"]["devices"][0]["computations"][0]["geojson"]["features"]}
+    d1 = next(row for row in interference["devices"] if row["device_id"] == "D1")["computations"][0]
+    assert {(cell[0], cell[1]) for cell in d1["cells"]} == covered
+    assert d1["after_area_km2"] + d1["suppressed_area_km2"] == pytest.approx(d1["before_area_km2"])
+    assert service.latest_cache("P1", "T1", "SNP-PL-UNIT")["interference"] == interference
+
+    # 同一冻结覆盖再次提交：基准与受扰结果都命中，不重算。
+    hit, code = service.submit("P1", {**BODY, "request_id": "REQUEST-2"}, ACTOR)
+    assert code == 200 and hit["state"] == "SUCCESS" and hit["from_cache"] is True and len(calls) == 1
+
+    # 旧计算没有默认受扰结果：明确为MISSING；再次计算只补算受扰结果，不重算基准。
+    stored = list(service.root.glob(module.DEFAULT_INTERFERENCE_PREFIX + "*.json"))
+    assert len(stored) == 1
+    for path in stored:
+        path.unlink()
+    assert service.cache("P1", "T1", "SNP-PL-UNIT", SMALL)["interference"]["state"] == "MISSING"
+    backfill, code = service.submit("P1", {**BODY, "request_id": "REQUEST-3"}, ACTOR)
+    assert code == 202 and backfill["from_cache"] is True and backfill["state"] == "PENDING"
+    assert terminal(service, backfill["job_id"], timeout=60)["state"] == "SUCCESS"
+    assert len(calls) == 1
+    assert service.cache("P1", "T1", "SNP-PL-UNIT", SMALL)["interference"] == interference
+
+
+def test_invalid_frozen_interference_keeps_baseline_and_reports_failure(context):
+    context.source["tables"]["interference_source.csv"] = [dict(JAMMER, tx_power_dbm="")]
+    service = context.make()
+    service.start()
+    job, _ = service.submit("P1", BODY, ACTOR)
+    assert terminal(service, job["job_id"], timeout=60)["state"] == "SUCCESS"
+    cached = service.cache("P1", "T1", "SNP-PL-UNIT", SMALL)
+    assert cached["state"] == "HIT" and cached["result"]["devices"]
+    assert cached["interference"]["state"] == "FAILED"
+    assert cached["interference"]["reason"].startswith("受扰覆盖未完成，已保留基准覆盖")
+    assert cached["interference"]["devices"] == [] and cached["interference"]["sources"] == []
+
+
 def test_request_replay_and_new_request_cache_hit_no_recompute(context):
     calls = []
 

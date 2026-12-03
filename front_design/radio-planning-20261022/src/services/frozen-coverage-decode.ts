@@ -1,5 +1,5 @@
 import { ApiError } from './types';
-import type { FrozenCoverageAnchor,FrozenCoverageBandwidthChoice,FrozenCoverageBandwidthOptions,FrozenCoverageBandwidthSelection,FrozenCoverageCache,FrozenCoverageFeature,FrozenCoverageInput,FrozenCoverageJob,FrozenCoverageParameters,FrozenCoverageQuery,FrozenCoverageResult,FrozenCoverageSelectionRef } from '../types/frozen-coverage';
+import type { DefaultInterference,FrozenCoverageAnchor,FrozenCoverageBandwidthChoice,FrozenCoverageBandwidthOptions,FrozenCoverageBandwidthSelection,FrozenCoverageCache,FrozenCoverageFeature,FrozenCoverageInput,FrozenCoverageJob,FrozenCoverageParameters,FrozenCoverageQuery,FrozenCoverageResult,FrozenCoverageSelectionRef } from '../types/frozen-coverage';
 const fail=():never=>{throw new ApiError('冻结覆盖响应与来源契约不符','INVALID_FROZEN_COVERAGE_RESPONSE');};
 const object=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:fail();
 const text=(v:unknown):string=>typeof v==='string'&&v.length<=2000&&!/[\u0000-\u001f\u007f]/.test(v)?v:fail();
@@ -284,6 +284,47 @@ function result(value:unknown,bound:FrozenCoverageAnchor,options:FrozenCoverageP
   if(row.status!==(v4&&eligible===0?'NOT_APPLICABLE':successes===eligible&&successes>0?'COMPLETE':successes?'PARTIAL':'UNAVAILABLE'))return fail();
   return row as unknown as FrozenCoverageResult;
 }
+// 默认受扰结果只随V6命中返回；设备与频率必须属于同一基准结果，格坐标须是该频率的基准格。
+function defaultInterference(value:unknown,base:FrozenCoverageResult):DefaultInterference {
+  const row=object(value);
+  if(!keys(row,['state','reason','version','sources','devices'])||row.version!=='INTERFERENCE-DEFAULT-1')return fail();
+  if(!['COMPLETE','PARTIAL','NO_SOURCES','FAILED','MISSING'].includes(String(row.state)))return fail();
+  text(row.reason);
+  if(!Array.isArray(row.sources)||row.sources.length>1024||!Array.isArray(row.devices)||row.devices.length>1024)return fail();
+  row.sources.forEach(item=>{const source=object(item);if(!keys(source,['interference_id','name'])||!text(source.interference_id).trim())return fail();text(source.name);});
+  if(['FAILED','MISSING'].includes(String(row.state))&&(row.sources.length||row.devices.length))return fail();
+  if(row.state==='NO_SOURCES'&&row.sources.length)return fail();
+  const baseline=new Map(base.devices.filter(device=>device.status==='COMPLETE').map(device=>[device.device_id,device]));
+  const seen=new Set<string>();let incomplete=false;
+  for(const item of row.devices){const device=object(item),id=text(device.device_id),reference=baseline.get(id);
+    if(!keys(device,['device_id','status','reason','computations'])||!reference||seen.has(id))return fail();seen.add(id);
+    if(!['AFFECTED','UNAFFECTED','LIMIT','FAILED'].includes(String(device.status))||!Array.isArray(device.computations))return fail();
+    text(device.reason);
+    if(['LIMIT','FAILED'].includes(String(device.status))){incomplete=true;if(device.computations.length||!String(device.reason).trim())return fail();continue;}
+    if(row.state==='NO_SOURCES'&&device.status!=='UNAFFECTED')return fail();
+    const frequencies=new Map(reference.computations.map(part=>[part.freq_khz,part]));
+    if(device.computations.length!==frequencies.size)return fail();
+    let affected=false;
+    for(const entry of device.computations){const part=object(entry),frequency=number(part.freq_khz),basePart=frequencies.get(frequency);
+      if(!basePart||!keys(part,['freq_khz','before_area_km2','after_area_km2','suppressed_area_km2','coverage_retention_pct','dominant_interference_id','dominant_interference_name','cells']))return fail();
+      frequencies.delete(frequency);
+      const before=number(part.before_area_km2),after=number(part.after_area_km2),lost=number(part.suppressed_area_km2);
+      if(before<0||after<0||after>before+1e-9||Math.abs(before-after-lost)>1e-6)return fail();
+      if(part.coverage_retention_pct!==null){const pct=number(part.coverage_retention_pct);if(pct<0||pct>100+1e-9||before<=0)return fail();}else if(before>0)return fail();
+      for(const key of ['dominant_interference_id','dominant_interference_name'])if(part[key]!==null)text(part[key]);
+      if(!Array.isArray(part.cells)||part.cells.length>300000)return fail();
+      if(part.cells.length)affected=true;
+      const covered=new Set(basePart.geojson.features.map(feature=>`${feature.properties.gx},${feature.properties.gy}`)),cells=new Set<string>();
+      for(const cell of part.cells){
+        if(!Array.isArray(cell)||cell.length!==4||!Number.isInteger(cell[0])||!Number.isInteger(cell[1])||typeof cell[3]!=='boolean')return fail();
+        number(cell[2]);const id=`${cell[0]},${cell[1]}`;if(!covered.has(id)||cells.has(id))return fail();cells.add(id);
+      }
+    }
+    if((device.status==='AFFECTED')!==affected)return fail();
+  }
+  if(row.state==='PARTIAL'&&!incomplete||row.state==='COMPLETE'&&incomplete)return fail();
+  return row as unknown as DefaultInterference;
+}
 export function readFrozenCoverageCache(value:unknown,query:FrozenCoverageQuery,input:FrozenCoverageInput):FrozenCoverageCache {
   const row=object(value),bound=anchor(row.anchor,query),options=parameters(row.parameters,input);
   if(query.engineVersion!==undefined&&bound.engine_version!==query.engineVersion)return fail();
@@ -292,6 +333,10 @@ export function readFrozenCoverageCache(value:unknown,query:FrozenCoverageQuery,
   if(!['HIT','MISS','STALE'].includes(String(row.state))||!/^FCC-[a-f0-9]{64}$/.test(text(row.cache_key)))return fail();
   selectionBinding(row,bound,query);
   if(row.state==='HIT')result(row.result,bound,options,query);else if(row.result!==null)return fail();text(row.reason);
+  if(row.interference!==undefined){
+    if(row.state!=='HIT'||bound.engine_version!=='V01-6')return fail();
+    defaultInterference(row.interference,row.result as FrozenCoverageResult);
+  }
   return row as unknown as FrozenCoverageCache;
 }
 export function readFrozenCoverageJob(value:unknown,query:FrozenCoverageQuery,input?:FrozenCoverageInput):FrozenCoverageJob {

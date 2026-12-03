@@ -171,9 +171,10 @@
           <option value="field">场强分级（dBm）</option><option value="boundary">覆盖边界</option>
         </select></label>
       </div>
+      <CoverageInterferenceView v-model="coverageView" :cache="state.cache.value" :device-id="state.selectedDeviceId.value" />
       <template v-if="fieldSurface">
         <p>预测场强 {{ fieldRange }} dBμV/m · {{ localTerrain ? `HF / VUHF格面分辨率 ${state.cache.value.parameters.cell_m} m；格面代表中心预测，边界误差受网格分辨率限制` : `历史分辨率：VUHF ${state.cache.value.parameters.cell_m} m / HF径向预算1 km` }}。点击地图“全域”查看所选设备的全部覆盖。</p>
-        <SituationCoverageLegend :overlay="state.overlay.value" />
+        <SituationCoverageLegend :overlay="viewedOverlay" />
         <details v-if="selected?.band==='HF' && localTerrain"><summary>短波局地地形与径向预算说明</summary>
           <p>地图仅显示真实DEM内、局地半径 {{ state.cache.value.parameters.radius_m/1000 }} km内的达标格面。地形损耗修正为局地近似，不能据此认定远域逐方向覆盖；DEM外不推算。</p>
           <p v-for="part in selected.computations" :key="part.freq_khz">{{ part.freq_khz }} kHz · {{ part.frequency_source === 'FROZEN_DEVICE' ? '冻结设备工作频点' : '规划链路频点' }} · {{ part.skip_distance_m === null ? '径向模型无可返回的单跳天波' : part.skip_distance_m === undefined ? '径向跳距未提供' : part.skip_distance_m === 0 ? '径向预算无跳距静区' : `径向预算跳距 ${(part.skip_distance_m/1000).toFixed(1)} km` }} · 原径向预算上限 {{ part.max_distance_m === undefined ? '未提供' : `${(part.max_distance_m/1000).toFixed(0)} km` }}（仅供解释，不作远域DEM格面绘制）</p>
@@ -227,6 +228,9 @@ import { coverageBandwidthChoices } from '../services/frozen-coverage-decode';
 import { terrainStorageKey } from '../services/terrain-storage';
 import DecisionDialog from './DecisionDialog.vue';
 import type { Decision, DecisionRequest } from '../types/resource-edit';
+import CoverageInterferenceView from './CoverageInterferenceView.vue';
+import { applyCoverageView } from '../services/coverage-interference';
+import type { CoverageInterferenceView as CoverageView } from '../types/frozen-coverage';
 import FrozenCoverageBandwidthEditor, { type CoverageBandwidthChange, type CoverageBandwidthRow } from './FrozenCoverageBandwidthEditor.vue';
 import type {
   FrozenCoverageClient,
@@ -486,7 +490,10 @@ const resultLabels = {
   UNAVAILABLE: '未得到可计算设备',
   NOT_APPLICABLE: '本次无活动链路',
 };
-watch(state.overlay, (value) => emit('overlay', value), { immediate: true });
+// 冻结覆盖默认计入方案冻结干扰源；地图与图例按所选覆盖视图显示。
+const coverageView = ref<CoverageView>('effective');
+const viewedOverlay = computed(() => applyCoverageView(state.overlay.value, state.cache.value?.interference, coverageView.value));
+watch(viewedOverlay, (value) => emit('overlay', value), { immediate: true });
 onBeforeUnmount(() => emit('overlay', null));
 </script>
 <style scoped>

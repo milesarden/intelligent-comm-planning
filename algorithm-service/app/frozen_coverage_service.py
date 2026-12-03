@@ -14,6 +14,7 @@ import time
 import uuid
 
 from . import frozen_coverage_engine as algorithm
+from . import interference_coverage as interference_engine
 from .coverage_terrain_surface import PROFILE_REVISION
 
 
@@ -24,6 +25,11 @@ ENGINE_VERSIONS = ("V01-1", "V01-2", "V01-3", "V01-4", "V01-5", "V01-6")
 SELECTION_ENGINE_VERSIONS = ("V01-3", "V01-4", "V01-5", "V01-6")
 ACTIVE = {"PENDING", "RUNNING"}
 JOB_ID = re.compile(r"FCJ-[0-9a-f]{32}\Z")
+# V6冻结覆盖默认计入方案冻结干扰源；结果与基准分文件保存，并绑定基准结果摘要和冻结干扰源表。
+DEFAULT_INTERFERENCE_ENGINE = "V01-6"
+DEFAULT_INTERFERENCE_PREFIX = "FCD-"
+BASELINE_SHARE = 0.7
+MISSING_INTERFERENCE = "覆盖结果尚未计入方案冻结干扰源，请在网络规划重新计算冻结覆盖"
 
 
 class CoverageServiceError(ValueError):
@@ -451,13 +457,82 @@ class FrozenCoverageService:
             raise CoverageServiceError("持久覆盖作业的选择版本无法核验", 5002, 503) from exc
 
     def _cached(self, key):
+        job = self._baseline_job(key)
+        return self._result(job) if job is not None else None
+
+    def _baseline_job(self, key):
+        """持有该缓存键基准结果正文的成功作业；缓存命中作业本身不带正文。"""
         jid = self._caches.get(key)
         if not jid:
             return None
         job = self._job(jid)
         if job["state"] != "SUCCESS" or job["cache_key"] != key:
             raise CoverageServiceError("缓存终态无法核验", 5002, 503)
-        return self._result(job)
+        return job
+
+    @staticmethod
+    def _default_provenance(baseline, source):
+        return dict(version=interference_engine.DEFAULT_VERSION, baseline_cache_key=baseline["cache_key"],
+                    baseline_result_sha256=baseline["result_sha256"],
+                    interference_table_sha256=_hash(source["tables"].get("interference_source.csv", [])),
+                    device_pair_limit=interference_engine.DEFAULT_DEVICE_PAIRS,
+                    time_budget_s=interference_engine.DEFAULT_TIME_BUDGET_S)
+
+    def _default_path(self, provenance):
+        # 与FCJ作业文件同目录平铺保存；作业扫描只读取FCJ-*，不会把受扰结果当作作业。
+        path = self.root / (DEFAULT_INTERFERENCE_PREFIX + _hash(provenance) + ".json")
+        if path.is_symlink():
+            raise CoverageServiceError("受扰覆盖文件路径不安全", 5002, 503)
+        return path
+
+    def _default_view(self, baseline, source):
+        """读取与基准结果、冻结干扰源表一致的默认受扰结果；缺失时明确返回MISSING，不以基准冒充。"""
+        if baseline is None or baseline["anchor"]["engine_version"] != DEFAULT_INTERFERENCE_ENGINE:
+            return None
+        provenance = self._default_provenance(baseline, source)
+        path = self._default_path(provenance)
+        if not path.is_file():
+            return dict(state="MISSING", reason=MISSING_INTERFERENCE, version=interference_engine.DEFAULT_VERSION,
+                        sources=[], devices=[])
+        record = _read(path)
+        product = record.get("product")
+        if (record.get("provenance") != provenance or not isinstance(product, dict)
+                or _hash(product) != record.get("digest") or product.get("version") != interference_engine.DEFAULT_VERSION):
+            raise CoverageServiceError("默认受扰覆盖结果摘要校验失败", 5002, 503)
+        return dict(state=product["status"], reason=product.get("reason", ""), version=product["version"],
+                    sources=product["sources"], devices=product["devices"])
+
+    def _compute_default(self, baseline, source, result, cancelled, progress):
+        """计入方案冻结干扰源计算全部设备的受扰结果；领域错误记为FAILED并保留基准，取消则整体取消。"""
+        from .interference_coverage_service import _sources
+
+        def check():
+            if cancelled():
+                raise algorithm.FrozenCoverageCancelled("已请求取消，未发布结果")
+
+        def stage(value, device_id):
+            progress(BASELINE_SHARE + (1 - BASELINE_SHARE) * 0.99 * value,
+                     "计算受扰覆盖" + ("：" + device_id if device_id else ""))
+
+        provenance = self._default_provenance(baseline, source)
+        try:
+            # 与网络规划相同的冻结干扰源；未生效行不参与，参数无效时整次标为失败。
+            _, rows = _sources(source, None, "FROZEN_PLAN", None, None, None)
+            terrain = algorithm._CheckedTerrain(self.terrain(), check) if rows else None
+            product = interference_engine.evaluate_default(result, rows, terrain, check, progress=stage)
+            product["reason"] = ("方案冻结资源中没有生效干扰源，受扰后覆盖与基准相同" if product["status"] == "NO_SOURCES"
+                                 else "部分设备超出受扰计算预算，已保留其基准覆盖" if product["status"] == "PARTIAL" else "")
+        except algorithm.FrozenCoverageCancelled:
+            raise
+        except (CoverageServiceError, algorithm.FrozenCoverageError, ValueError, ArithmeticError, KeyError, TypeError) as exc:
+            product = dict(version=interference_engine.DEFAULT_VERSION, status="FAILED",
+                           reason="受扰覆盖未完成，已保留基准覆盖：" + str(exc), sources=[], devices=[])
+        path = self._default_path(provenance)
+        try:
+            _atomic(path, dict(provenance=provenance, product=product, digest=_hash(product)))
+        except (OSError, ValueError) as exc:
+            raise CoverageServiceError("默认受扰覆盖未能持久保存", 5002, 503) from exc
+        return product
 
     def _dto(self, job):
         result = deepcopy({key: job[key] for key in ("job_id", "request_id", "state", "progress", "stage", "anchor", "cache_key",
@@ -522,17 +597,25 @@ class FrozenCoverageService:
                 cached = None
             if self.fingerprint() != anchor["terrain_fingerprint"]:
                 raise CoverageServiceError("冻结DEM已变化，不能复用或计算该缓存", 1205, 409)
+            # 基准缓存命中但尚无默认受扰结果（旧计算或受扰阶段失败）时，只补算受扰结果，不重算基准。
+            baseline = self._baseline_job(key) if cached is not None else None
+            missing = self._default_view(baseline, source) if baseline is not None else None
+            interference_only = missing is not None and missing["state"] in ("MISSING", "FAILED")
+            ready = cached is not None and not interference_only
             stamp, jid = _now(), "FCJ-" + uuid.uuid4().hex
             job = dict(kind=KIND, job_id=jid, request_id=request_id, actor_id=actor_id, request_digest=digest,
-                request_body={"plan_id": plan_id, **body}, state="SUCCESS" if cached else "PENDING",
+                request_body={"plan_id": plan_id, **body}, state="SUCCESS" if ready else "PENDING",
                 anchor=anchor, cache_key=key, parameters=options, from_cache=cached is not None,
                 bandwidth_selection_id=sid, bandwidth_selection_hash=selection_hash,
                 cancel_requested=False, error=None, created_at=stamp, updated_at=stamp,
-                finished_at=stamp if cached else None, progress=1.0 if cached else 0.0,
-                stage="持久缓存命中" if cached else "排队中", cancellations={}, result=None)
+                finished_at=stamp if ready else None, progress=1.0 if ready else 0.0,
+                stage="持久缓存命中" if ready else "排队补算受扰覆盖" if interference_only else "排队中",
+                cancellations={}, result=None)
+            if interference_only:
+                job.update(interference_only=True, baseline_job_id=baseline["job_id"])
             self._write(job)
             self._requests[request_id] = jid
-            if cached is not None:
+            if ready:
                 return self._dto(job), 200
             self._active[key] = jid
             self._cancel_events[jid] = threading.Event()
@@ -558,10 +641,14 @@ class FrozenCoverageService:
                 raise self._storage_fault
             if self._thread is None:
                 self._scan()
-            result = self._cached(key)
-        return self._cache_view(anchor, options, bandwidth_selection_id, selection_hash, result)
+            baseline = self._baseline_job(key)
+            result = self._result(baseline) if baseline is not None else None
+            interference = self._default_view(baseline, source) if result is not None else None
+        return self._cache_view(anchor, options, bandwidth_selection_id, selection_hash, result,
+                                interference=interference)
 
-    def _cache_view(self, anchor, options, selection_id, selection_hash, result, inherited=None, *, include_samples=False):
+    def _cache_view(self, anchor, options, selection_id, selection_hash, result, inherited=None, *,
+                    include_samples=False, interference=None):
         version = anchor["engine_version"]
         if version in ("V01-5", "V01-6") and result is not None and not include_samples:
             # 原生逐公里/逐格剖面留在已校验持久文件；GIS只需要显示面。
@@ -578,6 +665,8 @@ class FrozenCoverageService:
                     reason="冻结DEM已变化，原缓存不可用于当前展示" if stale else "" if result is not None else "尚无已发布的冻结覆盖缓存")
         if inherited is not None and view["state"] == "HIT":
             view["inherited_from_plan_id"] = inherited
+        if interference is not None and view["state"] == "HIT":
+            view["interference"] = interference
         return view
 
     def latest_cache(self, plan_id, task_id, snapshot_id, *, engine_version=None, audit_context=None, include_samples=False):
@@ -610,11 +699,13 @@ class FrozenCoverageService:
             inherited = None
             if latest is None and inherited_job is not None:
                 latest, inherited = inherited_job, candidate
-            result = self._cached(latest["cache_key"]) if latest is not None else None
+            baseline = self._baseline_job(latest["cache_key"]) if latest is not None else None
+            result = self._result(baseline) if baseline is not None else None
+            interference = self._default_view(baseline, source) if result is not None else None
         return self._cache_view(anchor, latest["parameters"] if latest else _parameters({}),
                                 latest.get("bandwidth_selection_id") if latest else None,
                                 latest.get("bandwidth_selection_hash") if latest else None,
-                                result, inherited, include_samples=include_samples)
+                                result, inherited, include_samples=include_samples, interference=interference)
 
     def get_job(self, job_id, *, plan_id, task_id, snapshot_id, actor_id, audit_context=None):
         with self._lock:
@@ -693,10 +784,22 @@ class FrozenCoverageService:
                     return
                 job.update(state="RUNNING", stage="核验冻结覆盖输入")
                 self._write(job)
-            selection = self.bandwidth.get(job["bandwidth_selection_id"], job["anchor"], source=source) if job["bandwidth_selection_id"] else None
-            extra = {"bandwidth_selection": selection} if selection else {}
-            result = self.engine(source["raw_snapshot"], source["tables"], terrain=self.terrain,
-                                 fingerprint=self.fingerprint, params=job["parameters"], cancelled=cancelled, progress=progress, **extra)
+            interference_only = bool(job.get("interference_only"))
+            default = job["anchor"]["engine_version"] == DEFAULT_INTERFERENCE_ENGINE
+            if interference_only:
+                # 只补算受扰结果：基准正文取自已核验的成功作业，不重算也不改写基准缓存。
+                with self._lock:
+                    baseline = self._job(job["baseline_job_id"])
+                    if baseline["state"] != "SUCCESS" or baseline["cache_key"] != job["cache_key"]:
+                        raise CoverageServiceError("补算受扰覆盖的基准作业无法核验", 5002, 503)
+                    result = self._result(baseline)
+            else:
+                selection = self.bandwidth.get(job["bandwidth_selection_id"], job["anchor"], source=source) if job["bandwidth_selection_id"] else None
+                extra = {"bandwidth_selection": selection} if selection else {}
+                share = BASELINE_SHARE if default else 1.0
+                result = self.engine(source["raw_snapshot"], source["tables"], terrain=self.terrain,
+                                     fingerprint=self.fingerprint, params=job["parameters"], cancelled=cancelled,
+                                     progress=lambda value, stage: progress(share * value, stage), **extra)
             # worker仅核对已受理的不可变锚点；不传入请求上下文或重新取得他人规划。
             _, anchor = self._source(job["anchor"]["plan_id"], job["anchor"]["task_id"], job["anchor"]["snapshot_id"], internal=True)
             with self._lock:
@@ -705,11 +808,27 @@ class FrozenCoverageService:
                     raise algorithm.FrozenCoverageCancelled("已请求取消，未发布结果")
                 if anchor != job["anchor"] or self.fingerprint() != anchor["terrain_fingerprint"]:
                     raise CoverageServiceError("计算期间冻结输入或DEM发生变化", 1205, 409)
-                job.update(result=result, result_sha256=_hash(result))
-                self._result(job)
-                job.update(state="SUCCESS", progress=1.0, stage="冻结覆盖已原子发布", finished_at=_now())
+                if not interference_only:
+                    job.update(result=result, result_sha256=_hash(result))
+                    self._result(job)
+                    baseline = job
+                if default:
+                    job.update(progress=max(job["progress"], BASELINE_SHARE), stage="计算受扰覆盖")
+                    self._write(job)
+            if default:
+                # 默认计入方案冻结干扰源（与网络规划同源）；单台设备超预算只影响该设备。
+                self._compute_default(baseline, source, result, cancelled, progress)
+            with self._lock:
+                job = self._job(jid)
+                if cancelled():
+                    raise algorithm.FrozenCoverageCancelled("已请求取消，未发布结果")
+                if self.fingerprint() != anchor["terrain_fingerprint"]:
+                    raise CoverageServiceError("计算期间冻结输入或DEM发生变化", 1205, 409)
+                job.update(state="SUCCESS", progress=1.0, finished_at=_now(),
+                           stage="受扰覆盖已补算" if interference_only else "冻结覆盖已原子发布")
                 self._write(job)
-                self._caches[job["cache_key"]] = jid
+                if not interference_only:
+                    self._caches[job["cache_key"]] = jid
                 self._active.pop(job["cache_key"], None)
         except Exception as exc:
             with self._lock:
