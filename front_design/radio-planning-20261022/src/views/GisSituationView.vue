@@ -88,22 +88,6 @@
           <p>{{ model.interferenceSourceLabel }}</p><p>{{ model.interferenceSourceDetails }}</p>
         </details>
         <button class="btn small" :disabled="model.busy" @click="model.showExample">查看内置受控示例</button>
-        <button v-if="frame.example" class="btn small" :disabled="!exampleDemoAvailable"
-          @click="openExampleDemo">演示新增干扰源的覆盖影响</button>
-        <section v-if="showExampleDemo && exampleDemoAvailable" class="example-demo" aria-label="新增干扰源的覆盖影响">
-          <label>示例对比
-            <select v-model="demoMode" class="input">
-              <option value="before">无干扰基准覆盖</option>
-              <option value="after">干扰后有效覆盖</option>
-              <option value="difference">受扰损失对比</option>
-            </select>
-          </label>
-          <p v-for="part in demo.computations" :key="part.freq_khz" class="source-note">
-            {{ parameter(part.freq_khz / 1000, 'MHz') }} · 基准 {{ parameter(part.before_area_km2, 'km²') }}
-            · 受扰后 {{ parameter(part.after_area_km2, 'km²') }} · 损失 {{ parameter(part.suppressed_area_km2, 'km²') }}
-          </p>
-          <p class="source-note">内置构造设备与同频干扰源，基于场景地形预计算。紫色为覆盖损失区。</p>
-        </section>
         <div class="layer-options">
           <label><input v-model="model.showLinks" type="checkbox" />规划链路</label>
           <label><input v-model="model.showCoverage" type="checkbox" :disabled="!coverageDevices.length" />设备覆盖</label>
@@ -116,6 +100,27 @@
             @update:model-value="model.selectCoverageDevice"
           />
         </label>
+        <!-- 示例对比常驻显示；切换设备不改写对比方式，也不自动切回示例设备。 -->
+        <section v-if="frame.example && exampleDemoAvailable" class="example-demo" aria-label="新增干扰源的覆盖影响">
+          <label>示例对比
+            <select v-model="demoMode" class="input">
+              <option value="before">无干扰基准覆盖</option>
+              <option value="after">干扰后有效覆盖</option>
+              <option value="difference">受扰损失对比</option>
+            </select>
+          </label>
+          <template v-if="demoDeviceSelected">
+            <p v-for="part in demo.computations" :key="part.freq_khz" class="source-note">
+              {{ parameter(part.freq_khz / 1000, 'MHz') }} · 基准 {{ parameter(part.before_area_km2, 'km²') }}
+              · 受扰后 {{ parameter(part.after_area_km2, 'km²') }} · 损失 {{ parameter(part.suppressed_area_km2, 'km²') }}
+            </p>
+            <p class="source-note">内置构造设备与同频干扰源，基于场景地形预计算。紫色为覆盖损失区。</p>
+          </template>
+          <p v-else class="source-note">
+            新增干扰源的预计算对比仅适用于 {{ demoDeviceLabel }}；当前设备显示无干扰基准覆盖。
+            <button type="button" class="btn small" @click="model.selectCoverageDevice(demo.deviceId)">切换到该设备</button>
+          </p>
+        </section>
         <label>叠加其他设备覆盖边界
           <Select :model-value="null" :options="comparisonOptions" option-label="label" option-value="device_id"
             filter filter-placeholder="搜索站点、设备编号或频段" empty-filter-message="无匹配的设备"
@@ -239,22 +244,16 @@ function parameter(value: number | null, unit: string) {
 }
 
 const demo = plainWorkspace ? plainDemo : hillsDemo;
-const demoMode = ref<'before' | 'after' | 'difference'>('difference');
-const showExampleDemo = ref(false);
+// 对比方式由用户选择并保持；默认不改变原有基准覆盖显示。
+const demoMode = ref<'before' | 'after' | 'difference'>('before');
 const exampleDemoAvailable = computed(() => model.exampleIndex?.devices.some(
   entry => entry.id === demo.deviceId && entry.sha256 === demo.baselineSha && entry.status === 'COMPLETE',
 ) ?? false);
-function openExampleDemo() {
-  demoMode.value = 'difference';
-  showExampleDemo.value = true;
-  void model.selectCoverageDevice(demo.deviceId);
-}
-watch(() => [frame.value.example, model.selectedDeviceId] as const, ([example, id]) => {
-  if (!example || id !== demo.deviceId) showExampleDemo.value = false;
-});
+const demoDeviceSelected = computed(() => model.selectedDeviceId === demo.deviceId);
+const demoDeviceLabel = computed(() => coverageOptions.value.find(option => option.device_id === demo.deviceId)?.label ?? demo.deviceId);
 const exampleDemoOverlay = computed<FrozenCoverageOverlay | null>(() => {
   const base = model.coverage;
-  if (!showExampleDemo.value || !base || !frame.value.example || !exampleDemoAvailable.value ||
+  if (!base || !frame.value.example || !exampleDemoAvailable.value ||
     base.deviceId !== demo.deviceId || demoMode.value === 'before') return null;
   const device = base.result.devices.find(row => row.device_id === demo.deviceId);
   if (!device) return null;

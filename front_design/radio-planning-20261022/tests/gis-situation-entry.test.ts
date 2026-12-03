@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { h, nextTick, ssrContextKey, type App } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
@@ -6,7 +8,8 @@ import { all, clientTemplate, find, node, renderer, textOf } from './helpers/vue
 import { allPermissions, safeReturnPath } from '../src/config/permissions';
 
 const probes = vi.hoisted(() => ({ props: null as Record<string, unknown> | null, fit: vi.fn(), terrain: vi.fn(), dispose: vi.fn(), preview: vi.fn(), hover: undefined as ((ids: string[]) => void) | undefined }));
-vi.mock('primevue/select', () => ({ default: { render: () => null } }));
+// 替身只保留宿主节点，测试可按占位文字找到下拉框并调用其选择事件。
+vi.mock('primevue/select', () => ({ default: { render: () => h('primevue-select') } }));
 vi.mock('../src/config/env', () => ({ env: { mode: 'mock', apiBaseUrl: '/api/v1', sampleData: true } }));
 vi.mock('../src/services/terrain-basemap', () => ({ loadTerrainBasemap: probes.terrain }));
 vi.mock('../src/components/MapCanvas.vue', () => ({ default: {
@@ -28,6 +31,17 @@ import AppShell from '../src/layouts/AppShell.vue';
 import GisSituationView from '../src/views/GisSituationView.vue';
 import { useAuthStore } from '../src/stores/auth';
 import { usePreviewStore } from '../src/stores/preview';
+import hillsDemo from '../src/config/gis-example-interference-hills.json';
+
+const exampleCoverageFile = (name: string) =>
+  fileURLToPath(new URL(`../public/maps/example-coverage/hills/${name}`, import.meta.url));
+// 按文件名返回随包内置覆盖，保留原 SHA-256 校验路径。
+function serveExampleCoverage() {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const name = decodeURIComponent(String(url).split('?')[0].split('/').pop()!);
+    return new Response(readFileSync(exampleCoverageFile(name)));
+  }));
+}
 
 const Shell = { ...AppShell }, Situation = { ...GisSituationView };
 beforeAll(async () => {
@@ -106,6 +120,42 @@ describe('GIS首页在真实壳层中的入口', () => {
     expect(probes.props?.frozenCoverage).toEqual(expect.objectContaining({ deviceId: 'EXAMPLE-ND-0037-HF' }));
     probes.hover!(['EXAMPLE-ND-0001-HF']); await settle(); expect(probes.props?.frozenCoverage).toBeNull();
     expect(find(s.root, n => !!n.props['data-drawer'])).toBeUndefined(); expect(s.load).not.toHaveBeenCalled();
+  });
+  it('示例对比常驻显示；切换设备不隐藏对比，也不自动切回示例设备', async () => {
+    const index = JSON.parse(readFileSync(exampleCoverageFile('index.json'), 'utf8')) as { devices: { id: string; status: string }[] };
+    const demoId = hillsDemo.deviceId;
+    const otherId = index.devices.find(row => row.status === 'COMPLETE' && row.id !== demoId)!.id;
+    serveExampleCoverage();
+    const s = await mount(), wait = { timeout: 10000 };
+    const section = () => find(s.root, n => n.props['aria-label'] === '新增干扰源的覆盖影响');
+    const coverage = () => probes.props?.frozenCoverage as { deviceId: string; interference?: { compare: boolean } } | null;
+    const press = (label: string) => (find(section()!, n => n.tag === 'button' && textOf(n).trim() === label)!.props.onClick as () => void)();
+    const chooseDevice = (id: string) => (find(s.root, n => n.tag === 'primevue-select'
+      && n.props.placeholder === '选择设备查看覆盖状态')!.props['onUpdate:modelValue'] as (value: string) => void)(id);
+
+    // 不再需要单独的演示按钮，内置目录就绪后对比下拉框直接出现。
+    await vi.waitFor(() => expect(section()).toBeDefined(), wait);
+    expect(textOf(s.root)).not.toContain('演示新增干扰源的覆盖影响');
+    press('切换到该设备');
+    await vi.waitFor(() => expect(coverage()?.deviceId).toBe(demoId), wait);
+    expect(coverage()?.interference).toBeUndefined();
+    (find(section()!, n => n.tag === 'select')!.props['onUpdate:modelValue'] as (value: string) => void)('difference');
+    await settle();
+    expect(coverage()?.interference?.compare).toBe(true);
+
+    chooseDevice(otherId);
+    await vi.waitFor(() => expect(coverage()?.deviceId).toBe(otherId), wait);
+    await settle();
+    expect(section()).toBeDefined();
+    expect(textOf(section()!)).toContain('仅适用于');
+    expect(coverage()?.interference).toBeUndefined();
+    expect(coverage()?.deviceId).toBe(otherId);
+
+    // 用户显式切回后，之前选的“受扰损失对比”仍然保留。
+    press('切换到该设备');
+    await vi.waitFor(() => expect(coverage()?.deviceId).toBe(demoId), wait);
+    await settle();
+    expect(coverage()?.interference?.compare).toBe(true);
   });
   it('正常及历史工作台定位均保留同样严格的返回地址校验', () => {
     expect(safeReturnPath('/situation')).toBe('/situation'); expect(safeReturnPath('/gis-workbench')).toBe('/gis-workbench');
