@@ -100,7 +100,7 @@ export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:str
         style = new Style({
           fill: mode === 'boundary' ? undefined : new Fill({ color: [...color, alpha] }),
           stroke: mode === 'boundary' || feature.get('surface_kind') !== 'TERRAIN_CELL'
-            ? new Stroke({ color: mode === 'boundary' ? [...coverageBoundary, 0.86] : [...color, alpha],
+            ? new Stroke({ color: mode === 'boundary' ? overlay.comparisonColor ?? [...coverageBoundary, 0.86] : [...color, alpha],
               width: mode === 'boundary' ? 1.5 : 0.6 }) : undefined,
         });
         styles.set(key, style);
@@ -114,7 +114,7 @@ export function frozenCoverageLayer(overlay:FrozenCoverageOverlay,snapshotId:str
     }return style;
   }});
   // 仅同版、已筛选的 V6 真实矩形格面栅格化；旧几何及无画布环境沿原路径。
-  if(local&&device&&features.length){
+  if(local&&device&&features.length&&!overlay.comparisonColor){
     const key=JSON.stringify([overlay.anchor,overlay.bandwidthSelection??null,device.device_id]);
     const raster=cachedCoverageRaster(key,features,overlay.display??'field',provenance.dem_bbox);
     if(raster)attachCoverageRaster(layer,raster);

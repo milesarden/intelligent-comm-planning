@@ -10,14 +10,43 @@
       readonly-situation
       :frozen-network="frame.network"
       :terrain-basemap="frame.basemap"
-      :frozen-coverage="interferenceOverlay ?? model.coverage"
-      :interferences="model.interferences"
+      :frozen-coverage="activeCoverage"
+      :comparison-coverage="model.comparisonCoverage"
+      :interferences="displayedInterferences"
+      :selected-id="selectedNodeId"
+      @select-frozen-node="selectedNodeId = $event"
       :hover-preview="hoverContext"
       :show-coverage="model.showCoverage"
       :show-links="model.showLinks"
       collapsible-legend
       :show-roads="false"
     />
+    <aside v-if="selectedNode" class="node-details" aria-label="节点配置" @keydown.esc="selectedNodeId = ''">
+      <header><strong>{{ uiVisibleText(selectedNode.name) }}</strong>
+        <button class="btn small" type="button" @click="selectedNodeId = ''">关闭</button>
+      </header>
+      <p>{{ frame.example ? '内置示例配置' : '已保存方案的冻结配置' }}</p>
+      <dl>
+        <dt>节点编号</dt><dd>{{ selectedNode.id }}</dd>
+        <dt>经纬度</dt><dd>{{ selectedNode.coordinate[0].toFixed(6) }}°, {{ selectedNode.coordinate[1].toFixed(6) }}°</dd>
+        <dt>类别</dt><dd>{{ nodeMobility[selectedNode.mobility ?? 'UNKNOWN'] }}</dd>
+        <dt>快照状态</dt><dd>{{ nodeStatus[selectedNode.status ?? 'UNKNOWN'] }}{{ selectedNode.alert ? ' · 告警' : '' }}</dd>
+        <dt>规划链路</dt><dd>{{ nodeLinks.length }} 条，其中备用 {{ nodeLinks.filter(link => link.backup).length }} 条</dd>
+      </dl>
+      <strong>设备配置（{{ nodeDevices.length }} 台）</strong>
+      <p v-if="!nodeDevices.length">此节点暂无设备配置。</p>
+      <details v-for="device in nodeDevices" :key="device.id" :open="nodeDevices.length === 1">
+        <summary>{{ device.device_class === 'HF' ? '短波' : '超短波' }} · {{ device.id }}</summary>
+        <dl>
+          <dt>型号</dt><dd>{{ modelName(device.model_id) }}</dd>
+          <dt>工作频率</dt><dd>{{ parameter(device.frequency_khz == null ? null : device.frequency_khz / 1000, 'MHz') }}</dd>
+          <dt>发射功率</dt><dd>{{ parameter(device.tx_power_dbm, 'dBm') }}</dd>
+          <dt>天线挂高</dt><dd>{{ parameter(device.antenna_height_m, 'm') }}</dd>
+        </dl>
+        <button v-if="coverageDevices.some(row => row.device_id === device.id)" class="btn small" type="button"
+          @click="model.selectCoverageDevice(device.id)">查看覆盖</button>
+      </details>
+    </aside>
     <div class="situation-topbar">
       <div class="situation-messages">
         <div class="source-badge" :class="{ example: frame.example }" aria-live="polite">
@@ -48,7 +77,7 @@
         <p v-if="model.canAutoFollow && !model.autoFollow" class="source-note">自动跟随已暂停</p>
         <p v-if="model.lastCheckedAt" class="source-note">最近核对：{{ lastCheckedTime }}</p>
         <div class="control-actions">
-          <button class="btn primary" :disabled="model.busy" @click="model.refreshLatest">刷新当前转正态势</button>
+          <button class="btn primary" :disabled="model.busy" @click="refreshSituation">刷新当前转正态势</button>
           <button class="btn" @click="map?.fitAll()">全域查看</button>
           <button class="btn" :disabled="!model.coverage" @click="map?.focusFrozenCoverage()">定位覆盖</button>
           <button class="btn" @click="map?.returnFrozenNetwork()">返回全网</button>
@@ -59,6 +88,22 @@
           <p>{{ model.interferenceSourceLabel }}</p><p>{{ model.interferenceSourceDetails }}</p>
         </details>
         <button class="btn small" :disabled="model.busy" @click="model.showExample">查看内置受控示例</button>
+        <button v-if="frame.example" class="btn small" :disabled="!exampleDemoAvailable"
+          @click="openExampleDemo">演示新增干扰源的覆盖影响</button>
+        <section v-if="showExampleDemo && exampleDemoAvailable" class="example-demo" aria-label="新增干扰源的覆盖影响">
+          <label>示例对比
+            <select v-model="demoMode" class="input">
+              <option value="before">无干扰基准覆盖</option>
+              <option value="after">干扰后有效覆盖</option>
+              <option value="difference">受扰损失对比</option>
+            </select>
+          </label>
+          <p v-for="part in demo.computations" :key="part.freq_khz" class="source-note">
+            {{ parameter(part.freq_khz / 1000, 'MHz') }} · 基准 {{ parameter(part.before_area_km2, 'km²') }}
+            · 受扰后 {{ parameter(part.after_area_km2, 'km²') }} · 损失 {{ parameter(part.suppressed_area_km2, 'km²') }}
+          </p>
+          <p class="source-note">内置构造设备与同频干扰源，基于场景地形预计算。紫色为覆盖损失区。</p>
+        </section>
         <div class="layer-options">
           <label><input v-model="model.showLinks" type="checkbox" />规划链路</label>
           <label><input v-model="model.showCoverage" type="checkbox" :disabled="!coverageDevices.length" />设备覆盖</label>
@@ -71,13 +116,28 @@
             @update:model-value="model.selectCoverageDevice"
           />
         </label>
+        <label>叠加其他设备覆盖边界
+          <Select :model-value="null" :options="comparisonOptions" option-label="label" option-value="device_id"
+            filter filter-placeholder="搜索站点、设备编号或频段" empty-filter-message="无匹配的设备"
+            :disabled="!comparisonOptions.length || model.comparisonIds.length >= comparisonColors.length"
+            placeholder="选择要叠加的设备（最多 3 台）" @update:model-value="model.addComparison" />
+        </label>
+        <ul v-if="model.comparisonIds.length" class="comparison-list">
+          <li v-for="(id, index) in model.comparisonIds" :key="id">
+            <span class="comparison-swatch" :style="{ background: comparisonColors[index] }" />
+            <span>{{ coverageOptions.find(option => option.device_id === id)?.label ?? id }}</span>
+            <span v-if="model.comparisonPending.includes(id)">读取中</span>
+            <button class="btn small" type="button" :aria-label="'移除 ' + id" @click="model.removeComparison(id)">移除</button>
+          </li>
+        </ul>
+        <p v-if="model.comparisonError" class="source-note" role="alert">{{ uiVisibleText(model.comparisonError) }}</p>
         <p v-if="frame.example && model.exampleCoverageBusy" class="source-note" role="status">正在读取内置覆盖…</p>
         <p v-if="frame.example && model.exampleCoverageError" class="source-note" role="alert">{{ uiVisibleText(model.exampleCoverageError) }}
           <button type="button" class="btn small" @click="model.retryExampleCoverage">重试读取覆盖</button>
         </p>
         <p v-if="frame.coverage?.inherited_from_plan_id" class="source-note">覆盖已从同一冻结快照的候选作业承接。</p>
         <InterferenceCoverageControls v-if="!frame.example" :base="model.coverage" read-only @overlay="interferenceOverlay = $event" />
-        <p v-if="model.showCoverage && model.coverage" class="source-note">{{ interferenceOverlay?.interference ? '已计入干扰：' + interferenceOverlay.interference.label : '无干扰基准覆盖' }}</p>
+        <p v-if="model.showCoverage && model.coverage" class="source-note">{{ activeCoverage?.interference ? '已计入干扰：' + activeCoverage.interference.label : '无干扰基准覆盖' }}</p>
         <p v-if="selectedCoverageReason" class="source-note" role="status">{{ uiVisibleText(selectedCoverageReason) }}</p>
         <details v-if="!coverageDevices.length && !model.exampleCoverageBusy" class="source-note"><summary>暂无覆盖 · 查看计算方法</summary><p>
           {{ frame.example ? '当前内置示例暂无覆盖。可在主系统进入「网络规划」，为已保存方案计算设备覆盖。'
@@ -92,7 +152,7 @@
             <option value="field">场强分级（dBm）</option><option value="boundary">覆盖边界</option>
           </select>
         </label>
-        <details class="plan-picker" @toggle="loadCatalog" @mouseenter="revealCatalog" @focusin="revealCatalog">
+        <details ref="planPicker" class="plan-picker" @toggle="loadCatalog" @mouseenter="revealCatalog" @focusin="revealCatalog">
           <summary @click.prevent="revealCatalog">切换已保存方案</summary>
           <button class="text-link" type="button" @click="hideCatalog">收起方案列表</button>
           <p v-if="model.catalogError" role="alert">{{ uiVisibleText(model.catalogError) }} · 当前态势保留</p>
@@ -129,13 +189,17 @@
 
 <script setup lang="ts">
 import { uiVisibleText } from '../services/ui-copy';
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch, type Ref } from 'vue';
 import Select from 'primevue/select';
 import MapCanvas from '../components/MapCanvas.vue';
 import InterferenceCoverageControls from '../components/InterferenceCoverageControls.vue';
 import type { FrozenCoverageOverlay } from '../types/frozen-coverage';
 import PlainTerrainMap from '../components/PlainTerrainMap.vue';
-import { useGisSituation } from '../composables/useGisSituation';
+import { comparisonColors, useGisSituation } from '../composables/useGisSituation';
+import hillsDemo from '../config/gis-example-interference-hills.json';
+import plainDemo from '../config/gis-example-interference-plain.json';
+import type { InterferenceSource } from '../types/domain';
+import type { FrozenCoverageFeature } from '../types/frozen-coverage';
 import { env } from '../config/env';
 const menuTarget = inject<Ref<HTMLElement | null>>('applicationMenuTarget', ref(null));
 const embeddedModule = inject('embeddedModule', false);
@@ -154,6 +218,77 @@ function openTerrainScene(scene: string) {
   window.location.assign(target);
 }
 const frame = computed(() => model.frame);
+const planPicker = ref<HTMLDetailsElement>();
+async function refreshSituation() {
+  const refresh = model.refreshLatest();
+  if (planPicker.value) planPicker.value.open = true;
+  await refresh;
+}
+const selectedNodeId = ref('');
+watch(() => frame.value.key, () => { selectedNodeId.value = ''; });
+const selectedNode = computed(() => frame.value.network.nodes.find(node => node.id === selectedNodeId.value));
+const nodeDevices = computed(() => frame.value.network.devices.filter(device => device.station_id === selectedNodeId.value));
+const nodeLinks = computed(() => frame.value.network.links.filter(link => link.a === selectedNodeId.value || link.b === selectedNodeId.value));
+const nodeStatus = { NORMAL: '正常', OFFLINE: '离线', FAULT: '故障', UNKNOWN: '未提供' };
+const nodeMobility = { FIXED: '固定站', VEHICLE: '车载', MANPACK: '背负', UNKNOWN: '未提供' };
+function modelName(id: string) {
+  return model.exampleModels.find(row => frame.value.example && row.id === id)?.name || id || '未提供';
+}
+function parameter(value: number | null, unit: string) {
+  return value == null ? '未提供' : value.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) + ' ' + unit;
+}
+
+const demo = plainWorkspace ? plainDemo : hillsDemo;
+const demoMode = ref<'before' | 'after' | 'difference'>('difference');
+const showExampleDemo = ref(false);
+const exampleDemoAvailable = computed(() => model.exampleIndex?.devices.some(
+  entry => entry.id === demo.deviceId && entry.sha256 === demo.baselineSha && entry.status === 'COMPLETE',
+) ?? false);
+function openExampleDemo() {
+  demoMode.value = 'difference';
+  showExampleDemo.value = true;
+  void model.selectCoverageDevice(demo.deviceId);
+}
+watch(() => [frame.value.example, model.selectedDeviceId] as const, ([example, id]) => {
+  if (!example || id !== demo.deviceId) showExampleDemo.value = false;
+});
+const exampleDemoOverlay = computed<FrozenCoverageOverlay | null>(() => {
+  const base = model.coverage;
+  if (!showExampleDemo.value || !base || !frame.value.example || !exampleDemoAvailable.value ||
+    base.deviceId !== demo.deviceId || demoMode.value === 'before') return null;
+  const device = base.result.devices.find(row => row.device_id === demo.deviceId);
+  if (!device) return null;
+  const before = device.computations.flatMap(part => part.geojson.features);
+  const loss: FrozenCoverageFeature[] = [];
+  const computations = device.computations.map(part => {
+    const cells = demo.computations.find(row => row.freq_khz === part.freq_khz)?.cells;
+    const lookup = new Map(cells?.map(([x, y, margin, lost]) => [`${x},${y}`, { margin: Number(margin), lost: lost === true }]));
+    const features = part.geojson.features.flatMap(feature => {
+      const cell = lookup.get(`${feature.properties.gx},${feature.properties.gy}`);
+      if (!cell) return [];
+      if (cell.lost) { loss.push(feature); return []; }
+      const strength_class = cell.margin >= 20 ? 'STRONG' : cell.margin >= 10 ? 'MEDIUM' : 'WEAK';
+      const effective: FrozenCoverageFeature = {
+        ...feature, properties: { ...feature.properties, margin_db: cell.margin, strength_class },
+      };
+      return [effective];
+    });
+    return { ...part, geojson: { ...part.geojson, features } };
+  });
+  return { ...base, result: { ...base.result, devices: [{ ...device, computations }] },
+    interference: { label: demo.source.name, compare: demoMode.value === 'difference', before, loss } };
+});
+const activeCoverage = computed(() => frame.value.example ? exampleDemoOverlay.value ?? model.coverage
+  : interferenceOverlay.value ?? model.coverage);
+const displayedInterferences = computed<InterferenceSource[]>(() => {
+  if (!exampleDemoOverlay.value) return model.interferences;
+  const item = demo.source;
+  return [...model.interferences, { id: item.interference_id, name: item.name, coordinate: [item.lon, item.lat],
+    elevationM: null, antennaHeightM: item.antenna_height_m, centerFreqKhz: item.center_freq_khz,
+    bandwidthKhz: item.bandwidth_khz, txPowerDbm: item.tx_power_dbm, antennaGainDbi: item.antenna_gain_dbi,
+    interferenceType: item.interference_type, patternType: item.pattern_type, azimuthDeg: null,
+    dutyCycle: item.duty_cycle, active: item.active, origin: 'SOURCE' }];
+});
 const hoverContext = computed(() => ({ key: frame.value.key + ':' + (model.displayingLiveInterferences ? model.liveInterferences?.revision : 'frozen'),
   source: '节点/设备：' + (frame.value.example ? '内置示例 · 冻结规划参数 · 非实测' : '已保存冻结规划参数 · 非实测') + '；' + model.interferenceSourceLabel,
   models: frame.value.example ? model.exampleModels : [] }));
@@ -177,6 +312,8 @@ const coverageOptions = computed(() => {
     return { device_id: device.id, reason, label: `${device.id} · ${stations.get(device.station) ?? device.station} · ${device.band || '频段未提供'} · ${complete ? '已计算' : '暂无覆盖'}` };
   });
 });
+const comparisonOptions = computed(() => coverageOptions.value.filter(row => !row.reason
+  && row.device_id !== model.selectedDeviceId && !model.comparisonIds.includes(row.device_id)));
 const selectedCoverageReason = computed(() => coverageOptions.value.find(row => row.device_id === model.selectedDeviceId)?.reason);
 const stateLabels = { SAVED: '已保存', CONFIRMED: '已确认', REFERENCE: '未达标参考' };
 function loadCatalog(event: Event) {
@@ -204,6 +341,18 @@ onMounted(async () => {
 
 <style scoped>
 .gis-situation { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #081621; }
+.node-details { position: absolute; z-index: 10; top: 96px; left: 12px; width: min(305px, calc(100% - 24px));
+  max-height: calc(100% - 155px); overflow: auto; background: var(--panel, #f7faff); color: var(--text, #193149);
+  border: 1px solid #829eb6; border-radius: 6px; padding: 10px; box-shadow: 0 6px 20px #001a3140; }
+.node-details header, .comparison-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.node-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; }
+.node-details dd { margin: 0; overflow-wrap: anywhere; }
+.node-details details { padding: 6px 0; border-top: 1px solid #829eb670; }
+.example-demo { display: grid; gap: 5px; }
+.comparison-list { list-style: none; padding: 0; margin: 0; }
+.comparison-list li { justify-content: flex-start; }
+.comparison-list li button { margin-left: auto; }
+.comparison-swatch { flex: 0 0 16px; height: 3px; }
 .gis-situation :deep(.map-wrap) { min-height: 0; height: 100%; }
 .map-footnotes {
   position: absolute;

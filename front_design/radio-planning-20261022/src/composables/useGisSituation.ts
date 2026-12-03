@@ -16,6 +16,8 @@ import type { PlanningPlanSummary, SavedPlanningPlansQuery } from '../types/plan
 import type { ResourceReadServices, ResourceTerrain } from '../types/resource-read';
 import type { InterferenceSource } from '../types/domain';
 
+export const comparisonColors = ['#ffb339', '#c592ff', '#ff7498'] as const;
+
 export interface GisSituationFrame {
   key: string;
   label: string;
@@ -93,6 +95,61 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
   let loadedPlanSignature = '';
   const exampleIndex = shallowRef<ExampleCoverageIndex | null>(null);
   const exampleResult = shallowRef<FrozenCoverageCache | null>(null);
+  const comparisonIds = ref<string[]>([]);
+  const comparisonCaches = shallowRef(new Map<string, FrozenCoverageCache>());
+  const comparisonPending = ref<string[]>([]);
+  const comparisonError = ref('');
+  const comparisonReads = new Map<string, AbortController>();
+
+  function removeComparison(id: string) {
+    comparisonReads.get(id)?.abort();
+    comparisonReads.delete(id);
+    comparisonIds.value = comparisonIds.value.filter(value => value !== id);
+    comparisonPending.value = comparisonPending.value.filter(value => value !== id);
+    const remaining = new Map(comparisonCaches.value);
+    remaining.delete(id);
+    comparisonCaches.value = remaining;
+  }
+
+  function clearComparisons() {
+    for (const id of comparisonIds.value) removeComparison(id);
+    comparisonError.value = '';
+  }
+
+  async function addComparison(id: string | null) {
+    if (!id || id === selectedDeviceId.value || comparisonIds.value.includes(id)
+      || comparisonIds.value.length >= comparisonColors.length) return;
+    if (!frame.value.example) {
+      if (frame.value.coverage?.result?.devices.some(row => row.device_id === id && row.status === 'COMPLETE')) {
+        comparisonIds.value = [...comparisonIds.value, id];
+        showCoverage.value = true;
+      }
+      return;
+    }
+    const catalog = exampleIndex.value;
+    const entry = catalog?.devices.find(row => row.id === id && row.status === 'COMPLETE');
+    if (!entry || !catalog || !exampleSource) return;
+    comparisonIds.value = [...comparisonIds.value, id];
+    showCoverage.value = true;
+    comparisonError.value = '';
+    const controller = new AbortController();
+    comparisonReads.set(id, controller);
+    comparisonPending.value = [...comparisonPending.value, id];
+    try {
+      const result = exampleCache.get(id) ?? await exampleSource.device(catalog, entry, controller.signal);
+      if (!controller.signal.aborted) comparisonCaches.value = new Map(comparisonCaches.value).set(id, result);
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        removeComparison(id);
+        comparisonError.value = reasonText(reason);
+      }
+    } finally {
+      if (comparisonReads.get(id) === controller) {
+        comparisonReads.delete(id);
+        comparisonPending.value = comparisonPending.value.filter(value => value !== id);
+      }
+    }
+  }
   const exampleCoverageBusy = ref(false), exampleCoverageError = ref('');
   const exampleCache = new Map<string, FrozenCoverageCache>();
   let indexRead: AbortController | undefined, deviceRead: AbortController | undefined;
@@ -112,12 +169,13 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
   }
   async function selectCoverageDevice(id: string | null) {
     deviceRead?.abort(); deviceRead = undefined;
+    if (id) removeComparison(id);
     selectedDeviceId.value = id ?? '';
     exampleResult.value = null; exampleCoverageError.value = '';
     const example = frame.value.example, catalog = exampleIndex.value;
     const available = (example ? catalog?.devices.find(row => row.id === id) :
       frame.value.coverage?.result?.devices.find(row => row.device_id === id));
-    showCoverage.value = available?.status === 'COMPLETE';
+    showCoverage.value = available?.status === 'COMPLETE' || comparisonIds.value.length > 0;
     if (!example || !id || !exampleSource || !catalog || !showCoverage.value) {
       if (!indexRead) exampleCoverageBusy.value = false;
       return;
@@ -155,6 +213,7 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
     const previous = frame.value;
     frame.value = next;
     if (previous.example !== next.example || previous.key !== next.key) {
+      clearComparisons();
       deviceRead?.abort(); deviceRead = undefined; exampleResult.value = null;
       exampleCoverageError.value = ''; exampleCoverageBusy.value = !!indexRead;
     }
@@ -302,7 +361,7 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
   }
   async function refreshLatest() {
     autoFollow.value = !!services; startAutoRefresh();
-    await updateLatest(false);
+    await Promise.all([updateLatest(false), queryPlans(1)]);
   }
   function setAutoFollow(enabled: boolean) {
     if (!enabled) { pauseFollowing(); return; }
@@ -340,15 +399,22 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
     } catch (reason) { if (token.valid()) error.value = `${reasonText(reason)}。当前态势已保留。`; }
     finally { if (token.valid()) busy.value = false; }
   }
-  const coverage = computed<FrozenCoverageOverlay | null>(() => {
-    const cache = frame.value.example ? exampleResult.value : frame.value.coverage;
-    return showCoverage.value && cache?.state === 'HIT' && cache.result && selectedDeviceId.value
-      ? { anchor: cache.anchor, result: cache.result, deviceId: selectedDeviceId.value, display: coverageDisplay.value,
+  function coverageFor(cache: FrozenCoverageCache | null | undefined, deviceId: string, display: FrozenCoverageOverlay['display']): FrozenCoverageOverlay | null {
+    return cache?.state === 'HIT' && cache.result && cache.result.devices.some(row => row.device_id === deviceId && row.status === 'COMPLETE')
+      ? { anchor: cache.anchor, result: cache.result, deviceId, display,
         ...(cache.bandwidth_selection_id && cache.bandwidth_selection_hash ? { bandwidthSelection: {
           selectionId: cache.bandwidth_selection_id, selectionHash: cache.bandwidth_selection_hash,
         } } : {}) } : null;
-  });
+  }
+  const coverage = computed(() => showCoverage.value
+    ? coverageFor(frame.value.example ? exampleResult.value : frame.value.coverage, selectedDeviceId.value, coverageDisplay.value)
+    : null);
+  const comparisonCoverage = computed(() => showCoverage.value ? comparisonIds.value.flatMap((id, index) => {
+    const value = coverageFor(frame.value.example ? comparisonCaches.value.get(id) : frame.value.coverage, id, 'boundary');
+    return value ? [{ ...value, comparisonColor: comparisonColors[index] }] : [];
+  }) : []);
   function stop() {
+    clearComparisons();
     poller.stop();
     alive = false; serial++; listSerial++; read?.abort(); listRead?.abort(); indexRead?.abort(); deviceRead?.abort();
     frame.value.basemap?.dispose(); busy.value = false; listing.value = false;
@@ -357,6 +423,7 @@ export function createGisSituation(services?: GisSituationServices, plain = fals
     autoFollow, canAutoFollow, lastCheckedAt, liveInterferences, interferences, displayingLiveInterferences, interferenceSourceLabel, interferenceSourceDetails,
     startAutoRefresh, setAutoFollow,
     exampleIndex, exampleCoverageBusy, exampleCoverageError, selectCoverageDevice, retryExampleCoverage,
+    comparisonIds, comparisonPending, comparisonError, comparisonCoverage, addComparison, removeComparison,
     showCoverage, showLinks, coverage, initialize, openPlan, refreshLatest, queryPlans, showExample, stop };
 }
 

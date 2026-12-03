@@ -50,8 +50,8 @@ beforeEach(()=>{vi.stubGlobal('Document',class {});vi.stubGlobal('ShadowRoot',cl
 beforeAll(async()=>{for(const [component,path] of [[PlanningApiView,'views/PlanningApiView'],[PlanningSolutionsPanel,'components/PlanningSolutionsPanel'],[PlanningOptionsSummary,'components/PlanningOptionsSummary'],[PlanningOptimizationPanel,'components/PlanningOptimizationPanel'],[PlanningApiResultPanel,'components/PlanningApiResultPanel'],[PlanningApiVersionsPanel,'components/PlanningApiVersionsPanel'],[PlanningApiProgressPanel,'components/PlanningApiProgressPanel']] as const)await clientTemplate(component,'src/'+path+'.vue', 'resource-ledger-render.ts');});
 afterEach(()=>{app?.unmount();app=undefined;if(pinia){usePlanningApiStore().clearForSession();useTaskInputStore().clearForSession();disposePinia(pinia);}pinia=undefined;vi.restoreAllMocks();vi.unstubAllGlobals();});
 const multi=()=>{const job=apiJob();job.solutions=[1,2].map(n=>({solutionId:'solution-'+n,label:'完整结果'+n,radioCount:0,result:{...structuredClone(job.result!),snapshotId:'S'+n,metrics:{...job.result!.metrics,totalRadiatedPowerW:n*10}},outcome:structuredClone(job.outcome!),savedPlanId:null,expired:false}));job.defaultSolutionId='solution-1';job.result=structuredClone(job.solutions[0].result);return job;};
-async function mount(component:Component){const router=createRouter({history:createMemoryHistory(),routes:[{path:'/planning',component},{path:'/other',component:{render:()=>null}}]});await router.push('/planning');await router.isReady();app=renderer.createApp({render:()=>h(RouterView)});app.use(pinia!);app.use(router);app.provide(ssrContextKey,{modules:new Set()});const root=node('root');app.mount(root);await vi.waitFor(()=>expect(usePlanningApiStore().start).toHaveBeenCalled());await settle();return{root,router};}
-async function apiEntry(){vi.stubGlobal('window',new EventTarget());vi.stubGlobal('document',{activeElement:null});const s=await storeFixture();pinia=s.pinia;vi.spyOn(s.resources,'activate').mockResolvedValue(true);vi.spyOn(s.task,'initialize').mockResolvedValue();const planning=usePlanningApiStore();vi.spyOn(planning,'start').mockImplementation(()=>{});await nextTick();planning.job=multi();planning.step=2;vi.spyOn(previewService,'getPlanningTask').mockImplementation(async()=>structuredClone(toRaw(planning.job!)));return{...s,planning,...await mount(PlanningApiView)};}
+async function mount(component:Component, path = '/planning'){const router=createRouter({history:createMemoryHistory(),routes:[{path:'/planning',component},{path:'/other',component:{render:()=>null}}]});await router.push(path);await router.isReady();app=renderer.createApp({render:()=>h(RouterView)});app.use(pinia!);app.use(router);app.provide(ssrContextKey,{modules:new Set()});const root=node('root');app.mount(root);await vi.waitFor(()=>expect(usePlanningApiStore().start).toHaveBeenCalled());await settle();return{root,router};}
+async function apiEntry(restored?: { job: ReturnType<typeof multi>; plan: ReturnType<typeof apiPlan> }){vi.stubGlobal('window',new EventTarget());vi.stubGlobal('document',{activeElement:null});const s=await storeFixture();pinia=s.pinia;vi.spyOn(s.resources,'activate').mockResolvedValue(true);vi.spyOn(s.task,'initialize').mockResolvedValue();const planning=usePlanningApiStore();vi.spyOn(planning,'start').mockImplementation(()=>{});await nextTick();planning.job=restored ? null : multi();planning.step=2;vi.spyOn(previewService,'getPlanningTask').mockImplementation(async()=>structuredClone(restored?.job ?? toRaw(planning.job!)));if(restored)vi.mocked(previewService.getPlanningPlan).mockResolvedValue(restored.plan);return{...s,planning,...await mount(PlanningApiView,restored ? '/planning?taskId=T1&jobId=J1' : undefined)};}
 async function mockEntry(id='options-min'){
   vi.stubGlobal('window',new EventTarget());vi.stubGlobal('document',{activeElement:null});pinia=createPinia();setActivePinia(pinia);
   const auth=authorizeStore(),storage=new TestStorage(),raw=createMockService(()=>storage);
@@ -156,6 +156,48 @@ describe('多份完整结果页面闭环',()=>{
     await click(s.root,'路由路径');const old=find(s.root,n=>n.tag==='button'&&textOf(n)==='高亮路径')!.props.onClick as Function;
     old();await settle();const locate=map(s.root).props.locate as ReturnType<typeof vi.fn>;expect(locate).toHaveBeenCalled();
     await click(s.root,'完整结果2');locate.mockClear();old();await settle();expect(locate).not.toHaveBeenCalled();
+  });
+  it('切回已保存的备选会重新核对并打开对应版本，切回未保存项仍可显式保存', async () => {
+    const s = await apiEntry();
+    const saved = { ...apiPlan('P-B'), solutionId: 'solution-2', result: structuredClone(toRaw(s.planning.job!.solutions![1].result!)) };
+    s.planning.job!.solutions![1].savedPlanId = saved.id;
+    vi.spyOn(previewService, 'getPlanningPlan').mockResolvedValue(saved);
+    expect(s.planning.selectSolution('solution-1')).toBe(true);
+    expect(s.planning.currentSavedPlanId).toBeNull();
+    expect(await s.planning.selectSolution('solution-2')).toBe(true);
+    expect(s.planning.selectedPlan?.id).toBe(saved.id);
+    expect(s.planning.canSave).toBe(false);
+    expect(s.planning.selectSolution('solution-1')).toBe(true);
+    expect(s.planning.currentSavedPlanId).toBeNull();
+    expect(s.planning.selectedPlan).toBeNull();
+  });
+  it('恢复只有 jobId 的结果页时直接打开该备选的已保存版本', async () => {
+    const job = multi(), row = job.solutions![1];
+    const saved = { ...apiPlan('P-RESTORE'), solutionId: row.solutionId, result: row.result! };
+    row.savedPlanId = saved.id;
+    const s = await apiEntry({ job, plan: saved });
+    await vi.waitFor(() => expect(s.planning.selectedPlan?.id).toBe(saved.id));
+    expect(s.planning.step).toBe(2);
+  });
+  it('从第 2 步直接打开保存表单，保存成功回到有覆盖入口的方案管理', async () => {
+    const s = await apiEntry();
+    const job = multi(), row = job.solutions![0];
+    vi.mocked(previewService.getPlanningTask).mockResolvedValue(job);
+    vi.spyOn(previewService, 'savePlanningPlan').mockImplementation(async request => {
+      const plan = { ...apiPlan('P-SAVE'), name: request.name, note: request.note, solutionId: row.solutionId, result: row.result! };
+      row.savedPlanId = plan.id;
+      return plan;
+    });
+    await click(s.root, '保存为方案');
+    expect(s.planning.step).toBe(3);
+    expect(find(s.root, n => n.tag === 'input' && n.props.maxlength === '60')).toBeDefined();
+    const save = find(s.root, n => n.tag === 'button' && textOf(n).trim() === '保存为方案');
+    await (save!.props.onClick as Function)();
+    await settle();
+    expect(s.planning.selectedPlan?.id).toBe('P-SAVE');
+    const saveEntry = find(s.root, n => n.tag === 'button' && textOf(n).trim() === '保存方案');
+    expect(saveEntry?.props.disabled).toBe(true);
+    expect(find(s.root, n => n.tag === 'button' && textOf(n).trim() === '进入覆盖计算')).toBeDefined();
   });
   it('关键链路由服务声明定位，切换结果后旧按钮无效',async()=>{const s=await mockEntry('options-bridge');await click(s.root,'优化权衡');const locate=find(s.root,n=>n.tag==='button'&&textOf(n)==='定位链路')!.props.onClick as Function;locate();await settle();expect(map(s.root).props.selectedLinkId).toBe('LINK-A');expect(map(s.root).props.locate).toHaveBeenCalled();await click(s.root,'路由路径');locate();await settle();expect(map(s.root).props.selectedLinkId).toBe('');});
 });

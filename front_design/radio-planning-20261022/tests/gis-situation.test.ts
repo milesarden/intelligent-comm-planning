@@ -126,7 +126,8 @@ describe('GIS只读首页受控示例与整帧刷新', () => {
     const pending = deferred<TerrainBasemap>(); terrain.mockReturnValueOnce(pending.promise);
     const done = model.refreshLatest(); await vi.waitFor(() => expect(terrain).toHaveBeenCalledTimes(2));
     expect(model.frame.value).toBe(before); expect(model.busy.value).toBe(true);
-    expect(services.queryPlans).toHaveBeenCalledOnce();
+    expect(services.queryPlans).toHaveBeenCalledTimes(2);
+    expect(services.queryPlans).toHaveBeenCalledWith(expect.objectContaining({ context: 'gis', pageNum: 1 }));
     expect(services.queryPlans).toHaveBeenCalledWith(expect.objectContaining({ context: 'gis', state: 'CONFIRMED' }));
     const verified = { ...maps[0], url: 'blob:new', dispose: vi.fn() }; pending.resolve(verified); await done;
     expect(model.frame.value.network.identity.plan_id).toBe('P2'); expect(model.frame.value.basemap).toBe(verified);

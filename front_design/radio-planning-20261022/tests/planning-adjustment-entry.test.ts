@@ -82,13 +82,13 @@ async function mockEntry(){
   await vi.waitFor(()=>{expect(planning.selectedPlan?.id).toBe(parent.id);expect(planning.step).toBe(2);expect(planning.loading).toBe(false);});
   await click(page.root,'3 · 方案调整与对比');
   await vi.waitFor(()=>expect(planning.step).toBe(3));
-  await click(page.root,'保存方案');
+  await click(page.root,'历史版本与对比');
   return{...page,planning,task,storage,raw,auth,parent};
 }
 async function apiEntry(){
   const fixture=await storeFixture();pinia=fixture.pinia;vi.spyOn(useResourceReadStore(),'activate').mockResolvedValue(true);vi.spyOn(fixture.task,'initialize').mockResolvedValue();
   const planning=usePlanningApiStore();await nextTick();planning.selectedPlan=apiPlan();planning.step=3;
-  const page=await mount(PlanningApiView);await click(page.root,'保存方案');
+  const page=await mount(PlanningApiView);await click(page.root,'历史版本与对比');
   return{...fixture,planning,...page};
 }
 

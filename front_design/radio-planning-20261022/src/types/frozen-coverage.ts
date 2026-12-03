@@ -71,7 +71,7 @@ export interface InterferenceCoverageResult {
     effective: FrozenCoverageFeature[]; suppressed: FrozenCoverageFeature[] }[];
 }
 export interface InterferenceCoverageCache { state: 'HIT' | 'MISS' | 'STALE' | 'RUNNING' | 'FAILED' | 'CANCELLED'; reason: string; result: InterferenceCoverageResult | null }
-export interface FrozenCoverageOverlay { interference?: { label: string; compare: boolean; before: FrozenCoverageFeature[]; loss: FrozenCoverageFeature[] }; anchor:FrozenCoverageAnchor;result:FrozenCoverageResult;deviceId:string;bandwidthSelection?:FrozenCoverageSelectionRef;display?:FrozenCoverageDisplay }
+export interface FrozenCoverageOverlay { comparisonColor?: string; interference?: { label: string; compare: boolean; before: FrozenCoverageFeature[]; loss: FrozenCoverageFeature[] }; anchor:FrozenCoverageAnchor;result:FrozenCoverageResult;deviceId:string;bandwidthSelection?:FrozenCoverageSelectionRef;display?:FrozenCoverageDisplay }
 export interface FrozenCoverageClient {
   getLatestCache?(query:FrozenCoverageQuery,signal?:AbortSignal):Promise<FrozenCoverageCache>;
   getBandwidthOptions(query:FrozenCoverageQuery,signal?:AbortSignal):Promise<FrozenCoverageBandwidthOptions>;

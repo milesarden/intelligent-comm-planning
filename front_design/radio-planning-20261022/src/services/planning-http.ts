@@ -44,7 +44,7 @@ export function createPlanningHttp(request: AuthenticatedRequest, baseUrl: () =>
       if (!['planning', 'gis'].includes(input.context) || input.state !== undefined && !['SAVED', 'REFERENCE', 'CONFIRMED'].includes(input.state)
         || input.search !== undefined && /[\u0000-\u001f\u007f]/.test(input.search))
         throw new ApiError('方案历史查询条件无效', 'INVALID_TASK_QUERY');
-      const raw = await request(`/plan/saved-plans?${query(input, { page: input.pageNum, page_size: input.pageSize, search: input.search, state: input.state })}`, { signal: input.signal });
+      const raw = await request(`/plan/saved-plans?${query(input, { page: input.pageNum, page_size: input.pageSize, search: input.search, state: input.state })}`, { cache: 'no-store', signal: input.signal });
       if (apiRecord(raw).data_origin !== 'SYNTHETIC_INTEGRATION') invalidApi('data_origin');
       const page = readApiPage(raw, input, readSavedPlanSummary);
       uniqueIds(page.items, row => row.id, 'plan ids');

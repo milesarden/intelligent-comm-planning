@@ -2,7 +2,7 @@
   <section class="panel"
     ><div class="panel-head"
       ><h3>{{
-        adjusting ? '保存调整为新版本' : planning.selectedPlan ? '方案版本与对比' : '保存方案'
+        browseOnly ? '方案版本与对比' : adjusting ? '保存调整为新版本' : planning.selectedPlan ? '方案版本与对比' : '保存方案'
       }}</h3></div
     ><div class="panel-body">
       <div
@@ -10,6 +10,7 @@
         class="save-fields"
         ><label
           >方案名称<input
+            ref="nameInput"
             v-model="name"
             :disabled="planning.busy || !!planning.pending || !auth.can('planning.save')"
             maxlength="60" /></label
@@ -196,7 +197,7 @@
             ><button
               class="text-link"
               :disabled="planning.busy || !!planning.pending"
-              @click="planning.selectPlan(row.id, row.taskId, 3)"
+              @click="emit('openPlan', row)"
               >查看</button
             ></template
           ></AppTable
@@ -282,20 +283,23 @@ import { usePlanningApiStore } from '../stores/planning-api';
 import { useTaskInputStore } from '../stores/task-input';
 import { useAuthStore } from '../stores/auth';
 import { previewService } from '../services';
+import type { PlanningPlanSummary } from '../types/planning-api';
 import { usePlanningComparisonSort } from '../composables/usePlanningComparisonSort';
 const planning = usePlanningApiStore(),
   task = useTaskInputStore(),
   auth = useAuthStore();
-const props = withDefaults(defineProps<{ adjusting?: boolean }>(), { adjusting: false });
+const props = withDefaults(defineProps<{ adjusting?: boolean; browseOnly?: boolean }>(), { adjusting: false });
 const emit = defineEmits<{
+  openPlan: [plan: PlanningPlanSummary];
+  saved: [];
   viewConfiguration: [planId: string];
   viewConfirmedConfiguration: [planId: string];
 }>();
 // 仅解释现有条件，保存和确认仍由原状态层校验目标和版本。
 const showSave = computed(
   () =>
-    props.adjusting ||
-    (!planning.selectedPlan && !!planning.result && !planning.currentSavedPlanId),
+    !props.browseOnly && (props.adjusting ||
+    (!planning.selectedPlan && !!planning.result && !planning.currentSavedPlanId)),
 );
 const saveHint = computed(() =>
   planning.pending
@@ -311,7 +315,7 @@ const saveHint = computed(() =>
             : props.adjusting && !planning.canSave
               ? '修改有效参数后自动预览，取得当前输入的成功结果后可保存新版。'
               : planning.canSave
-                ? '核对名称后保存，保存不会自动选用此方案。'
+                ? '核对名称后保存，保存后将打开此版本，可继续计算覆盖。'
                 : '当前结果暂不可保存，请查看状态与约束提示。',
 );
 const confirmHint = computed(() =>
@@ -327,6 +331,8 @@ const confirmHint = computed(() =>
             ? '请等待当前操作完成。'
             : '此版本暂不可选用，请查看约束结论与版本状态。',
 );
+const nameInput = ref<HTMLInputElement>();
+defineExpose({ focusName: () => nameInput.value?.focus?.() });
 const name = ref(''),
   note = ref(''),
   initial = ref(''),
@@ -420,6 +426,7 @@ async function save() {
       planning.adjustmentOpen
     )
       await planning.closeAdjustment();
+    emit('saved');
   }
 }
 const columns = [

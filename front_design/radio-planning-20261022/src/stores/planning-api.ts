@@ -37,7 +37,10 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
   watch(job,(next,previous)=>{if(!next?.solutions)selectedSolutionId.value='';else if(next.id!==previous?.id||!next.solutions.some(row=>row.solutionId===selectedSolutionId.value))selectedSolutionId.value=next.defaultSolutionId??'';},{flush:'sync'});
   function selectSolution(id:string, targetStep = 2){
     if(!task.readable||busy.value||pending.value||adjustmentDirty.value||!job.value?.solutions?.some(row=>row.solutionId===id))return false;
-    selectedSolutionId.value=id;selectedPlan.value=null;step.value=targetStep;return true;
+    selectedSolutionId.value = id;
+    selectedPlan.value = null;
+    step.value = targetStep;
+    return currentSavedPlanId.value ? openCurrentSavedPlan(targetStep) : true;
   }
   function markSaved(plan:ApiPlan){
     if(job.value?.id!==plan.jobId)return;
@@ -194,7 +197,7 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
       job.value = value;
       if (conflictingJobId.value === value.id) conflictingJobId.value = null;
       if(refreshRequiredJobId.value===value.id)refreshRequiredJobId.value=null;
-      if(value.adjustment&&!adjustmentParent.value){
+      if(value.adjustment&&!adjustmentParent.value&&!selectedPlan.value){
         const parent=await read('plan',signal=>previewService.getPlanningPlan({...options(signal),taskId:value.taskId,planId:value.adjustment!.sourcePlanId}));
         if(parent&&job.value?.id===value.id&&parent.id===value.adjustment.sourcePlanId&&parent.result.snapshotId===value.adjustment.sourceSnapshotId){
           adjustmentParent.value=copy(parent);adjustmentDraft.value=copy(value.adjustment);adjustmentBaseline.value=JSON.stringify(value.adjustment);step.value=3;
@@ -211,12 +214,69 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
     const value = await read('plans', signal => previewService.queryPlanningPlanSummaries({ ...options(signal), taskId, pageNum: nextPage, pageSize: 10 }));
     if (value) plans.value = value; loading.value = false;
   }
-  async function selectPlan(planId: string, taskId = task.taskId, targetStep = 2) {
-    if (busy.value || pending.value || !(await allowAdjustmentLeave())) return false;
-    const adjustmentToken=adjustmentGeneration;
-    const value = await read('plan', signal => previewService.getPlanningPlan({ ...options(signal), taskId, planId }));
-    if (value&&adjustmentToken===adjustmentGeneration) { clearAdjustment();selectedPlan.value = value; step.value = targetStep; return true; }
-    return false;
+  async function readPlanWithJob(planId: string, taskId: string, signal: AbortSignal, includeJob: boolean) {
+    const value = await previewService.getPlanningPlan({ ...options(signal), taskId, planId });
+    if (value.id !== planId || value.taskId !== taskId)
+      throw new ApiError('方案与请求归属不一致', 'INVALID_PLANNING_RESPONSE');
+    if (!includeJob || !value.jobId) return { value, sourceJob: null };
+    if (job.value?.id === value.jobId && job.value.taskId === taskId) {
+      return { value, sourceJob: job.value };
+    }
+    try {
+      const source = await previewService.getPlanningTask({ ...options(signal), taskId, jobId: value.jobId });
+      return { value, sourceJob: source.id === value.jobId && source.taskId === taskId ? source : null };
+    } catch {
+      // 历史作业可过期或没有读取权限，方案快照仍可独立查看。
+      return { value, sourceJob: null };
+    }
+  }
+
+  function showPlan(value: ApiPlan, sourceJob: ApiPlanningJob | null, targetStep: number, includeJob: boolean) {
+    clearAdjustment();
+    if (includeJob) job.value = sourceJob;
+    const matched = job.value?.id === value.jobId && job.value.solutions?.find(row => row.solutionId === value.solutionId);
+    if (matched) selectedSolutionId.value = matched.solutionId;
+    selectedPlan.value = value;
+    step.value = targetStep;
+  }
+
+  async function selectPlan(planId: string, taskId = task.taskId, targetStep = 2, expected?: {
+    jobId: string; solutionId?: string; snapshotId?: string; current: () => boolean;
+  }) {
+    if (busy.value || pending.value || !(await allowAdjustmentLeave()) || expected && !expected.current()) return false;
+    const adjustmentToken = adjustmentGeneration;
+    const selection = await read('plan', async signal => {
+      const data = await readPlanWithJob(planId, taskId, signal, !expected);
+      if (expected && (data.value.jobId !== expected.jobId ||
+        expected.solutionId && data.value.solutionId !== expected.solutionId ||
+        expected.snapshotId && data.value.result.snapshotId !== expected.snapshotId))
+        throw new ApiError('已保存版本与当前备选结果不一致', 'INVALID_PLANNING_RESPONSE');
+      return data;
+    });
+    if (!selection || adjustmentToken !== adjustmentGeneration || busy.value || pending.value ||
+      expected && !expected.current()) return false;
+    showPlan(selection.value, selection.sourceJob, targetStep, !expected);
+    return true;
+  }
+
+  function restoreSavedJobPlan() {
+    if (step.value !== 2 || selectedPlan.value || job.value?.state !== 'SUCCESS') return Promise.resolve(false);
+    if (!currentSavedPlanId.value) {
+      const saved = job.value.solutions?.find(row => row.savedPlanId);
+      if (saved) selectedSolutionId.value = saved.solutionId;
+    }
+    return openCurrentSavedPlan(2);
+  }
+  function openCurrentSavedPlan(targetStep = step.value) {
+    const current = job.value, planId = currentSavedPlanId.value, solution = currentSolution.value?.solutionId;
+    if (!current || !planId) return Promise.resolve(false);
+    const owner = generation, session = auth.generation;
+    return selectPlan(planId, current.taskId, targetStep, {
+      jobId: current.id, solutionId: solution, snapshotId: currentResult.value?.snapshotId,
+      current: () => owner === generation && session === auth.generation && job.value?.id === current.id
+        && currentSavedPlanId.value === planId && currentSolution.value?.solutionId === solution
+        && step.value === targetStep,
+    });
   }
   async function openHistoricalJob(taskId: string, jobId: string) {
     if (busy.value || pending.value || running.value || !(await allowAdjustmentLeave())) return false;
@@ -224,7 +284,13 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
     else if (task.taskId === taskId && !(await task.allowLeave())) return false;
     await refreshJob(jobId);
     if (job.value?.id !== jobId) return false;
-    selectedPlan.value = null; step.value = 2; start(); await loadPlans(1); return true;
+    selectedPlan.value = null;
+    if (!job.value.adjustment) step.value = 2;
+    await restoreSavedJobPlan();
+    if (job.value?.id !== jobId || task.taskId !== taskId) return false;
+    start();
+    await loadPlans(1);
+    return true;
   }
   async function openHistoricalPlan(taskId: string, planId: string, signal?: AbortSignal) {
     if (busy.value || pending.value || running.value || task.busy || task.pendingSave || !task.readable || signal?.aborted) return false;
@@ -232,9 +298,9 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
     const valid = () => sequence === historySequence && session === auth.generation && owner === lifetime
       && !signal?.aborted && task.readable && !busy.value && !pending.value && !running.value;
     // 详情先验证，失败不切换任务；关闭目录可取消尚未完成的打开操作。
-    const value = await read('plan', inner => previewService.getPlanningPlan({ ...options(signal ? AbortSignal.any([inner, signal]) : inner), taskId, planId }));
-    if (!value || !valid()) return false;
-    if (value.id !== planId || value.taskId !== taskId) { localError('历史方案与请求归属不一致'); return false; }
+    const selection = await read('plan', inner => readPlanWithJob(planId, taskId,
+      signal ? AbortSignal.any([inner, signal]) : inner, true));
+    if (!selection || !valid()) return false;
     if (!(await allowAdjustmentLeave(true)) || !valid()) return false;
     if (!(await task.allowLeave(true, ['planningAdjustment'])) || !valid()) return false;
     clearAdjustment();
@@ -246,7 +312,7 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
     // 任务切换的清理 watcher 先执行，再放入对应任务的冻结方案。
     await nextTick();
     if (!valid() || task.taskId !== taskId) return false;
-    selectedPlan.value = value; job.value = null; step.value = 2;
+    showPlan(selection.value, selection.sourceJob, 2, true);
     void loadPlans(1);
     return true;
   }
@@ -475,5 +541,5 @@ export const usePlanningApiStore = defineStore('planning-api', () => {
     automaticPreview,previewQueued,adjustmentLocked,setAutomaticPreview,pauseAutomaticPreview,resumeAutomaticPreview,
     adjustmentUnavailable,openPlanAdjustment,updateAdjustment,closeAdjustment,allowAdjustmentLeave,submitAdjustment,
     discardAdjustment: clearAdjustment,
-    refreshJob, start, stop, loadPlans, selectPlan, openHistoricalJob, openHistoricalPlan, reset, submit, cancel, savePlan, confirm, compare, adjust, reconcile, clearForSession, localError };
+    refreshJob, start, stop, loadPlans, selectPlan, openCurrentSavedPlan, restoreSavedJobPlan, openHistoricalJob, openHistoricalPlan, reset, submit, cancel, savePlan, confirm, compare, adjust, reconcile, clearForSession, localError };
 });

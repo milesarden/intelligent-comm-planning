@@ -170,11 +170,10 @@ describe('规划到 GIS 干扰分析精确入口', () => {
     expect(s.planning.selectedPlan?.current).toBe(false);
     await click(s.root, '进入干扰分析'); await settleWorkbench(); expect(s.store.taskContext).toEqual(s.wb.target); expect(textOf(s.root)).toContain('仅因干扰源修改失效'); s.wb.assertNoWrites();
   });
-  pageIt.for(['unconfirmed', 'reference', 'missing', 'permission'])('%s 目标无可执行入口，旧按钮也不能跳转', async (kind, { page: s }) => {
+  pageIt.for(['missing', 'permission'])('%s 目标无可执行入口，旧按钮也不能跳转', async (kind, { page: s }) => {
     const old = button(s.root, '进入干扰分析').props.onClick;
     if (kind === 'missing') s.planning.selectedPlan = null;
     else if (kind === 'permission') s.auth.accept({ ...s.auth.identity!, permissions: s.auth.identity!.permissions.filter(p => p !== 'situation.view') });
-    else s.planning.selectedPlan!.state = kind === 'reference' ? 'REFERENCE' : 'SAVED';
     await settle(); expect(button(s.root, '进入干扰分析').props.disabled).toBe(true); await old(); expect(s.router.currentRoute.value.path).toBe('/planning');
   });
   pageIt('已替换版本按服务原因拒绝，不回落另一个已确认版本', async ({ page: s }) => {
@@ -341,21 +340,33 @@ describe('分析导航参数白名单', () => {
 });
 
 
-describe('已保存参考方案的分析确认',()=>{
-  pageIt.for(['SAVED','REFERENCE'] as const)('%s通过显式确认进入分析，不转正不改当前方案',async(state,{page:s})=>{
-    s.planning.selectedPlan!.state=state;s.planning.selectedPlan!.current=false;s.wb.source.current=false;await settle();
-    const writes=s.storage.writes;expect(button(s.root,'进入干扰分析').props.disabled).toBe(true);
-    expect(button(s.root,'确认用于干扰分析').props.disabled).toBe(false);
-    await click(s.root,'确认用于干扰分析');expect(button(s.root,'进入干扰分析').props.disabled).toBe(false);
-    expect(s.planning.selectedPlan!.state).toBe(state);expect(s.planning.selectedPlan!.current).toBe(false);
-    await click(s.root,'进入干扰分析');await settleWorkbench();expect(s.store.taskContext).toEqual(s.wb.target);assertNoBusinessWrite(s,writes);
+describe('已保存参考方案的分析入口', () => {
+  pageIt.for(['SAVED', 'REFERENCE'] as const)('%s直接核对并进入分析，不转正也不改当前方案', async (state, { page: s }) => {
+    s.planning.selectedPlan!.state = state;
+    s.planning.selectedPlan!.current = false;
+    s.wb.source.current = false;
+    await settle();
+    const writes = s.storage.writes;
+    expect(button(s.root, '进入干扰分析').props.disabled).toBe(false);
+    await click(s.root, '进入干扰分析');
+    await settleWorkbench();
+    expect(s.store.taskContext).toEqual(s.wb.target);
+    expect(s.planning.selectedPlan!.state).toBe(state);
+    expect(s.planning.selectedPlan!.current).toBe(false);
+    assertNoBusinessWrite(s, writes);
   });
-  pageIt('确认等待时版本变化不会确认新的所选方案',async({page:s})=>{
-    s.planning.selectedPlan!.state='REFERENCE';await settle();
-    const response=await s.wb.workbench.getContext({task_id:s.plan.taskId}), late=deferred<typeof response>();
+  pageIt('入口核对期间版本变化不会打开另一份方案', async ({ page: s }) => {
+    s.planning.selectedPlan!.state = 'REFERENCE';
+    await settle();
+    const response = await s.wb.workbench.getContext({ task_id: s.plan.taskId }), late = deferred<typeof response>();
     s.wb.workbench.getContext.mockReturnValueOnce(late.promise);
-    const pending=button(s.root,'确认用于干扰分析').props.onClick();await settle();
-    s.planning.selectedPlan!.version='V999';await settle();late.resolve(response);await pending;await settle();
-    expect(button(s.root,'进入干扰分析').props.disabled).toBe(true);expect(s.router.currentRoute.value.path).toBe('/planning');s.wb.assertNoWrites();
+    const pending = button(s.root, '进入干扰分析').props.onClick();
+    await settle();
+    s.planning.selectedPlan!.version = 'V999';
+    await settle();
+    late.resolve(response);
+    await pending;
+    expect(s.router.currentRoute.value.path).toBe('/planning');
+    s.wb.assertNoWrites();
   });
 });
