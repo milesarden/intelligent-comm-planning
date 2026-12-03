@@ -971,6 +971,7 @@ def run(task_id=None, preset="TERRAIN", strategy="MAX_RELIABILITY",
     seen_topologies = set()
     checked = 0
     verified, check_cost = [], 0.0
+    candidate_preset = preset
     from actual_search import (ChannelSearch, bandwidth_audit, backup_solutions, failure_context,
                                physical_parent_solutions)
     search = ChannelSearch(models, antennas, terrain, jam_rows,
@@ -985,7 +986,7 @@ def run(task_id=None, preset="TERRAIN", strategy="MAX_RELIABILITY",
         checked = search.complete_checks
         started = time.monotonic()
         result = _check_candidate(problem, solution, st1, nodes1, devices1, models, antennas,
-            terrain, demands, opt_demands, strategy, preset, pool_rows, metrics_rows, cons,
+            terrain, demands, opt_demands, strategy, candidate_preset, pool_rows, metrics_rows, cons,
             interference_rows=jam_rows, channel_preference=preference,
             optimize_bindings=optimize_bindings, search_checkpoint=search.checkpoint,
             channel_admissible=channel_admissible, radio_anchor=radio_anchor,
@@ -1007,7 +1008,7 @@ def run(task_id=None, preset="TERRAIN", strategy="MAX_RELIABILITY",
             if selected is not None and (checked >= ceiling or not search.checkpoint()
                     or time.monotonic() + check_cost >= search.deadline):
                 break
-            signature = _candidate_signature(solution, radio_anchor)
+            signature = (candidate_preset, _candidate_signature(solution, radio_anchor))
             if signature in seen_topologies:
                 continue
             seen_topologies.add(signature)
@@ -1059,7 +1060,14 @@ def run(task_id=None, preset="TERRAIN", strategy="MAX_RELIABILITY",
                     return True
         return False
 
+    initial_problem, initial_optimization = pb, opt
     found = consider(pb, opt, 6)
+    if (preset == "INTERFERENCE" and not found
+            and any(selected["score"][1:3]) and search.checkpoint()):
+        # 首轮保留存量挂高。如果必要通联或抗毁性有缺口，用设备允许的
+        # 挂高重新搜索。候选余量门限和最小功率策略照常执行。
+        candidate_preset = "TERRAIN"
+        found = consider(initial_problem, initial_optimization, 6)
     if not found and verified:
         found = rescreen_margin_for_backup(*min(verified, key=lambda row: row[3]["score"]), 18)
     frontier = sorted(verified, key=lambda row: row[3]["score"])[:4]
@@ -1206,6 +1214,7 @@ def run(task_id=None, preset="TERRAIN", strategy="MAX_RELIABILITY",
                                                 "checked_candidates": checked,
                                                 "check_limit_reached": checked >= 40,
                                                 "repair_changes": copy.deepcopy(best.get("repair_changes", [])),
+                                                "antenna_height_fallback": preset == "INTERFERENCE" and params["preset"] != preset,
                                                 "radio_bandwidth": bandwidth_audit(sc, devices2, models),
                                                 "planned_devices": [{"device_id": row["device_id"],
                                                     "node_id": row["node_id"], "source_model_id": row["model_id"],

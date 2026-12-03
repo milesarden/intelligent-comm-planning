@@ -264,6 +264,11 @@ def prepare_candidates(rows, planning_input, terrain, nodes, stations, *, checkp
 
     stats = dict.fromkeys(REJECT_KEYS, 0)
     displays, accepted, missing = [], [], []
+    occupied_positions = PositionIndex(checkpoint)
+    for node in nodes:
+        lon, lat = finite(node.get("lon")), finite(node.get("lat"))
+        if lon is not None and lat is not None:
+            occupied_positions.add(lon, lat, node["node_id"])
     accepted_positions = PositionIndex(checkpoint)
     required = set()
     scanned_count = 0
@@ -318,6 +323,11 @@ def prepare_candidates(rows, planning_input, terrain, nodes, stations, *, checkp
                             reasons.append("los")
                 except DataUnavailable as exc:
                     unavailable.append(("losRequiredNodeIds", str(exc)))
+        if not reasons and not unavailable:
+            occupied_by = occupied_positions.find(row["lon"], row["lat"])
+            if occupied_by is not None:
+                reasons.append("occupied_position:" + occupied_by)
+                stats["source_rule"] += 1
         if not reasons and not unavailable:
             duplicate = accepted_positions.find(row["lon"], row["lat"])
             if duplicate is not None:
